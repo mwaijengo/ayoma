@@ -1,4 +1,4 @@
-package com.ayoma
+package com.ayomaayoma
 
 import android.content.Context
 import android.net.Uri

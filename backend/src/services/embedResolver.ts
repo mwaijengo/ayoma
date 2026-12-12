@@ -18,7 +18,7 @@ export type ResolvedEmbed = {
 const CACHE_MS = 60_000;
 const cache = new Map<string, { at: number; value: ResolvedEmbed }>();
 
-const PACKAGE_NAME = (process.env.EMBED_PACKAGE_NAME || 'com.ayoma').trim() || 'com.ayoma';
+const PACKAGE_NAME = (process.env.EMBED_PACKAGE_NAME || 'com.ayomaayoma').trim() || 'com.ayomaayoma';
 
 const BROWSER_UA =
   'Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) ' +

@@ -1,4 +1,4 @@
-package com.ayoma
+package com.ayomaayoma
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -64,6 +64,8 @@ class MainActivity : FlutterActivity() {
         ).apply {
             description = "Vifurushi, mechi na taarifa muhimu"
             enableVibration(true)
+            enableLights(true)
+            setShowBadge(true)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(channel)

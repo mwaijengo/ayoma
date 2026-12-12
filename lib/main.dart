@@ -14,6 +14,7 @@ import 'widgets/remote_control.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PushService.registerBackgroundHandler();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(AppTheme.overlayStyle);
   // Only the player may rotate to landscape.

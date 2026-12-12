@@ -47,24 +47,34 @@ function ensureApp(): void {
 const MAX_TTL_MS = 28 * 24 * 60 * 60 * 1000;
 
 const ANDROID_ALERT: AndroidConfig = {
-  priority: 'high', // wakes phones from Doze / deep sleep
+  priority: 'high', // wakes phones immediately from Doze / deep sleep
   ttl: MAX_TTL_MS,
+  directBootOk: true, // delivers even right after reboot before unlock
   notification: {
     channelId: 'ayoma_alerts',
+    icon: 'ic_stat_ayoma',
+    color: '#A8EF3A',
+    sound: 'default',
     defaultSound: true,
     defaultVibrateTimings: true,
+    defaultLightSettings: true,
     priority: 'max',
     visibility: 'public',
+    clickAction: 'FLUTTER_NOTIFICATION_CLICK',
   },
 };
 
-const ANDROID_SILENT: AndroidConfig = { priority: 'high', ttl: 60 * 60 * 1000 };
+const ANDROID_SILENT: AndroidConfig = {
+  priority: 'high',
+  ttl: 60 * 60 * 1000,
+  directBootOk: true,
+};
 
 export type PushResult = { recipients: number; delivered: number; failed: number; invalidTokens: string[] };
 
 const BATCH_SIZE = 500; // FCM multicast limit
 const PARALLEL_BATCHES = 20;
-const RETRY_DELAY_MS = 2000;
+const RETRY_DELAY_MS = 750;
 
 const DEAD_TOKEN_CODES = ['registration-token-not-registered', 'invalid-registration-token', 'invalid-argument'];
 const RETRYABLE_CODES = ['unavailable', 'internal-error', 'server-unavailable', 'unknown-error', 'message-rate-exceeded'];
@@ -90,7 +100,11 @@ export async function sendToTokens(
 
   const payload = {
     notification: message.title ? { title: message.title, body: message.body ?? '' } : undefined,
-    data: { source: 'ayoma_admin', ...(message.data ?? {}) },
+    data: {
+      source: 'ayoma_admin',
+      ...(message.title ? { title: message.title, body: message.body ?? '' } : {}),
+      ...(message.data ?? {}),
+    },
     android: message.title ? ANDROID_ALERT : ANDROID_SILENT,
   };
 
@@ -120,7 +134,15 @@ export async function sendToTokens(
     const reason = first.error instanceof Error ? first.error.message : String(first.error);
     throw new HttpError(502, `Firebase rejected the notification: ${reason}`, 'PUSH_FAILED');
   }
-  logger.info({ ...result, invalidTokens: dead.length, unresolved: failedTokens.length }, 'push_sent');
+  logger.info(
+    {
+      ...result,
+      invalidTokens: dead.length,
+      mismatched: mismatched.length,
+      unresolved: failedTokens.length,
+    },
+    'push_sent',
+  );
   return result;
 }
 

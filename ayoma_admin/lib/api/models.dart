@@ -348,20 +348,33 @@ class Payment {
 }
 
 class DashboardData {
-  DashboardData({required this.stats, required this.last7Days, required this.recentPayments});
+  DashboardData({
+    required this.stats,
+    required this.last7Days,
+    required this.recentPayments,
+    this.allChannelsFree = false,
+    this.wallpaperMode = false,
+  });
 
-  factory DashboardData.fromJson(Json j) => DashboardData(
-    stats: {for (final e in (j['stats'] as Map).entries) '${e.key}': _int(e.value)},
-    last7Days: [
-      for (final d in j['last7Days'] as List)
-        (day: DateTime.parse('${d['day']}'), revenue: _int(d['revenue'])),
-    ],
-    recentPayments: [for (final p in j['recentPayments'] as List) Payment.fromJson(p as Json)],
-  );
+  factory DashboardData.fromJson(Json j) {
+    final controls = (j['controls'] as Map?) ?? const {};
+    return DashboardData(
+      stats: {for (final e in (j['stats'] as Map).entries) '${e.key}': _int(e.value)},
+      last7Days: [
+        for (final d in j['last7Days'] as List)
+          (day: DateTime.parse('${d['day']}'), revenue: _int(d['revenue'])),
+      ],
+      recentPayments: [for (final p in j['recentPayments'] as List) Payment.fromJson(p as Json)],
+      allChannelsFree: controls['allChannelsFree'] == true,
+      wallpaperMode: controls['wallpaperMode'] == true,
+    );
+  }
 
   final Map<String, int> stats;
   final List<({DateTime day, int revenue})> last7Days;
   final List<Payment> recentPayments;
+  final bool allChannelsFree;
+  final bool wallpaperMode;
 
   int operator [](String key) => stats[key] ?? 0;
 }
@@ -411,6 +424,8 @@ class AppSettings {
     required this.supportWhatsApp,
     required this.refreshToken,
     required this.services,
+    this.allChannelsFree = false,
+    this.wallpaperMode = false,
   });
 
   factory AppSettings.fromJson(Json j) {
@@ -426,6 +441,8 @@ class AppSettings {
       updateUrl: _str(u['url']),
       supportWhatsApp: _str(j['supportWhatsApp']),
       refreshToken: _int(j['refreshToken']),
+      allChannelsFree: j['allChannelsFree'] == true,
+      wallpaperMode: j['wallpaperMode'] == true,
       services: {
         for (final e in ((j['services'] as Map?) ?? {}).entries) '${e.key}': e.value == true,
       },
@@ -441,5 +458,7 @@ class AppSettings {
   final String updateUrl;
   final String supportWhatsApp;
   final int refreshToken;
+  final bool allChannelsFree;
+  final bool wallpaperMode;
   final Map<String, bool> services;
 }

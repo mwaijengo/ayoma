@@ -93,6 +93,10 @@ adminRouter.get(
       JOIN users u ON u.id = p.user_id
       ORDER BY p.created_at DESC LIMIT 8
     `);
+    const [channelAccess, appMode] = await Promise.all([
+      getSetting('channel_access'),
+      getSetting('app_mode'),
+    ]);
     const n = (k: string) => Number(stats?.[k] ?? 0);
     res.json({
       ok: true,
@@ -109,6 +113,10 @@ adminRouter.get(
         expired: n('expired'),
         onlineNow: n('online_now'),
         channelsActive: n('channels_active'),
+      },
+      controls: {
+        allChannelsFree: channelAccess.allFree,
+        wallpaperMode: appMode.wallpaperOnly,
       },
       last7Days: daily.map((d) => ({ day: d.day, revenue: Number(d.revenue) })),
       recentPayments: recent.map(adminPayment),
@@ -227,6 +235,19 @@ adminRouter.patch(
     const row = await queryOne<ChannelRow>(
       'UPDATE channels SET active = $2, updated_at = now() WHERE id = $1 RETURNING *',
       [intParam(req, 'id'), active],
+    );
+    if (!row) throw new HttpError(404, 'Channel not found', 'NOT_FOUND');
+    res.json({ ok: true, channel: adminChannel(row) });
+  }),
+);
+
+adminRouter.patch(
+  '/channels/:id/premium',
+  route(async (req, res) => {
+    const { premium } = z.object({ premium: z.boolean() }).parse(req.body);
+    const row = await queryOne<ChannelRow>(
+      'UPDATE channels SET premium = $2, updated_at = now() WHERE id = $1 RETURNING *',
+      [intParam(req, 'id'), premium],
     );
     if (!row) throw new HttpError(404, 'Channel not found', 'NOT_FOUND');
     res.json({ ok: true, channel: adminChannel(row) });
@@ -678,20 +699,26 @@ const settingsBody = z.object({
     url: z.string().trim().url().or(z.literal('')),
   }),
   supportWhatsApp: z.string().trim().regex(/^255\d{9}$/, 'Use 255XXXXXXXXX'),
+  allChannelsFree: z.boolean(),
+  wallpaperMode: z.boolean(),
 });
 
 async function settingsPayload() {
-  const [maintenance, appUpdate, support, refresh] = await Promise.all([
+  const [maintenance, appUpdate, support, refresh, channelAccess, appMode] = await Promise.all([
     getSetting('maintenance'),
     getSetting('app_update'),
     getSetting('support'),
     getSetting('refresh'),
+    getSetting('channel_access'),
+    getSetting('app_mode'),
   ]);
   return {
     maintenance,
     appUpdate,
     supportWhatsApp: support.whatsapp,
     refreshToken: refresh.token,
+    allChannelsFree: channelAccess.allFree,
+    wallpaperMode: appMode.wallpaperOnly,
     services: {
       sonicPesa: sonicPesaConfigured(),
       sonicPesaWebhook: webhookSigningSecret().length > 0,
@@ -711,9 +738,24 @@ adminRouter.put(
   '/settings',
   route(async (req, res) => {
     const s = settingsBody.partial().parse(req.body);
+    let modeChanged = false;
     if (s.maintenance) await setSetting('maintenance', s.maintenance);
     if (s.appUpdate) await setSetting('app_update', s.appUpdate);
     if (s.supportWhatsApp) await setSetting('support', { whatsapp: s.supportWhatsApp });
+    if (s.allChannelsFree !== undefined) {
+      await setSetting('channel_access', { allFree: s.allChannelsFree });
+      modeChanged = true;
+    }
+    if (s.wallpaperMode !== undefined) {
+      await setSetting('app_mode', { wallpaperOnly: s.wallpaperMode });
+      modeChanged = true;
+    }
+    if (modeChanged) {
+      await bumpRefreshToken();
+      if (pushConfigured()) {
+        pushRefreshCommand().catch((err) => logger.warn({ err }, 'mode_switch_push_failed'));
+      }
+    }
     res.json({ ok: true, settings: await settingsPayload() });
   }),
 );

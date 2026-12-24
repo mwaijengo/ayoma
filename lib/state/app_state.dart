@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/catalog.dart';
 import '../services/api.dart';
+import '../services/radio_player.dart';
 
 enum VideoQuality {
   auto('Auto', 'AUTO', 0),
@@ -39,6 +40,8 @@ class RemoteConfig {
     this.updateUrl = '',
     this.supportWhatsApp = supportWhatsAppNumber,
     this.refreshToken = 0,
+    this.allChannelsFree = false,
+    this.wallpaperMode = false,
   });
 
   factory RemoteConfig.fromJson(Json j) {
@@ -55,6 +58,8 @@ class RemoteConfig {
       updateUrl: '${u['url'] ?? ''}',
       supportWhatsApp: whatsapp.isEmpty ? supportWhatsAppNumber : whatsapp,
       refreshToken: (j['refreshToken'] as num?)?.toInt() ?? 0,
+      allChannelsFree: j['allChannelsFree'] == true,
+      wallpaperMode: j['wallpaperMode'] == true,
     );
   }
 
@@ -67,6 +72,8 @@ class RemoteConfig {
   final String updateUrl;
   final String supportWhatsApp;
   final int refreshToken;
+  final bool allChannelsFree;
+  final bool wallpaperMode;
 }
 
 /// Compares dotted versions ("1.2.0" < "1.10.0"); missing parts count as 0.
@@ -117,6 +124,16 @@ class AppState extends ChangeNotifier {
   static const _kBootstrap = 'ayoma.bootstrap';
   static const _kRefreshToken = 'ayoma.refreshToken';
 
+  /// Controlled remotely by the admin app's "All channels free" switch.
+  bool get allChannelsFree => _config.allChannelsFree;
+
+  /// Controlled remotely by the admin app's "Wallpapers-only UI" switch.
+  bool get wallpaperMode => _config.wallpaperMode;
+
+  /// Payments and paywalls are active only when channels are in per-channel
+  /// admin setup mode (not all-free) and not in wallpapers-only mode.
+  bool get paymentsEnabled => !_config.allChannelsFree && !_config.wallpaperMode;
+
   /// Loads saved state. Pass [api] to sync with the server; without it the
   /// app runs on the built-in catalog (tests, or no server configured).
   static Future<AppState> load({
@@ -133,6 +150,7 @@ class AppState extends ChangeNotifier {
   final AyomaApi? api;
   final String appVersion;
   final String deviceId;
+  late final RadioController radio = RadioController(_prefs);
   String? subscriberName;
 
   String? get subscriberPhone => _prefs.getString(_kSubscriberPhone);
@@ -226,7 +244,8 @@ class AppState extends ChangeNotifier {
     if (_expiresAt != null && !isSubscribed) notifyListeners();
   }
 
-  bool canWatch(Channel channel) => !channel.premium || isSubscribed;
+  bool canWatch(Channel channel) =>
+      !paymentsEnabled || !channel.premium || isSubscribed;
 
   /// Starts fetching stream details as soon as a finger touches a channel.
   void prefetchPlayback(Channel channel) {
@@ -295,6 +314,9 @@ class AppState extends ChangeNotifier {
     _hasServerCatalog = true;
     if (!fromCache) api?.keepPlaybackFor({for (final c in server.channels) ?c.id});
     _config = RemoteConfig.fromJson((res['config'] as Map?)?.cast<String, dynamic>() ?? const {});
+    if (_config.wallpaperMode && radio.playing) {
+      radio.pause();
+    }
     if (!fromCache && res['user'] is Map) applyServerUser((res['user'] as Map).cast<String, dynamic>());
 
     final seen = _prefs.getInt(_kRefreshToken);
@@ -394,6 +416,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _autoSync?.cancel();
+    radio.dispose();
     super.dispose();
   }
 

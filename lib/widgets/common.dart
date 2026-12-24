@@ -642,7 +642,7 @@ class _ChannelCardState extends State<ChannelCard> {
                               ),
                             ),
                           ),
-                          if (channel.premium) ...[
+                          if (AppScope.of(context).paymentsEnabled && channel.premium) ...[
                             const SizedBox(width: 6),
                             Flexible(
                               child: FittedBox(

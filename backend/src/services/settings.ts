@@ -11,12 +11,16 @@ export type AppUpdateSettings = {
 };
 export type SupportSettings = { whatsapp: string };
 export type RefreshSettings = { token: number };
+export type ChannelAccessSettings = { allFree: boolean };
+export type AppModeSettings = { wallpaperOnly: boolean };
 
 type SettingsMap = {
   maintenance: MaintenanceSettings;
   app_update: AppUpdateSettings;
   support: SupportSettings;
   refresh: RefreshSettings;
+  channel_access: ChannelAccessSettings;
+  app_mode: AppModeSettings;
 };
 
 export async function getSetting<K extends keyof SettingsMap>(key: K): Promise<SettingsMap[K]> {
@@ -57,11 +61,13 @@ function compareVersions(a: string, b: string): number {
 }
 
 export async function getAppConfig() {
-  const [maintenance, update, support, refresh] = await Promise.all([
+  const [maintenance, update, support, refresh, channelAccess, appMode] = await Promise.all([
     getSetting('maintenance'),
     getSetting('app_update'),
     getSetting('support'),
     getSetting('refresh'),
+    getSetting('channel_access'),
+    getSetting('app_mode'),
   ]);
   // Apps block below minVersion, so "must update" has to cover everything
   // older than the latest release, including apps already installed.
@@ -74,5 +80,7 @@ export async function getAppConfig() {
     update: { ...update, minVersion },
     supportWhatsApp: support.whatsapp,
     refreshToken: refresh.token,
+    allChannelsFree: channelAccess.allFree,
+    wallpaperMode: appMode.wallpaperOnly,
   };
 }

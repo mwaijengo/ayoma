@@ -217,7 +217,7 @@ class PushService {
 
   void _onData(RemoteMessage message) {
     if (message.data['type'] == 'refresh') {
-      _state.requestRestart();
+      _state.sync(force: true).whenComplete(_state.requestRestart);
     } else {
       _state.sync(force: true);
     }

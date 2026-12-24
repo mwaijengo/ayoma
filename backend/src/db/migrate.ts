@@ -160,6 +160,8 @@ export const DEFAULT_SETTINGS: Record<string, unknown> = {
   },
   refresh: { token: 0 },
   support: { whatsapp: '255700000000' },
+  channel_access: { allFree: false },
+  app_mode: { wallpaperOnly: false },
 };
 
 async function seed(): Promise<void> {

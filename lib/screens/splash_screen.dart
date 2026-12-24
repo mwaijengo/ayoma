@@ -108,8 +108,16 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     final width = math.min(MediaQuery.sizeOf(context).width * 0.78, 360.0);
+    final state = AppScope.maybeRead(context);
+    final isWallpaper = state?.wallpaperMode == true;
+    final pendingServer = state != null && state.online && !state.hasServerCatalog;
+    final tagline = isWallpaper
+        ? '4K  •  AMOLED  •  Wallpapers'
+        : pendingServer
+            ? ''
+            : 'Mpira  •  Filamu  •  Burudani';
     return Semantics(
-      label: 'AyomaMax inafunguka',
+      label: isWallpaper ? 'Wallpapers loading' : 'AyomaMax inafunguka',
       excludeSemantics: true,
       child: Material(
         color: Colors.black,
@@ -127,27 +135,31 @@ class _SplashScreenState extends State<SplashScreen>
                         scale: Tween(begin: 1.0, end: 1.035).animate(
                           CurvedAnimation(parent: _pulse, curve: Curves.easeInOut),
                         ),
-                        child: Image.asset(
-                          'assets/brand/ayoma_logo.png',
-                          width: width,
-                          filterQuality: FilterQuality.high,
+                        child: isWallpaper
+                            ? _WallpaperSplashMark()
+                            : Image.asset(
+                                'assets/brand/ayoma_logo.png',
+                                width: width,
+                                filterQuality: FilterQuality.high,
+                              ),
+                      ),
+                    ),
+                  ),
+                  if (tagline.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    FadeTransition(
+                      opacity: _taglineIn,
+                      child: Text(
+                        tagline,
+                        style: uStyle(
+                          12,
+                          weight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.8,
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  FadeTransition(
-                    opacity: _taglineIn,
-                    child: Text(
-                      'Mpira  •  Filamu  •  Burudani',
-                      style: uStyle(
-                        12,
-                        weight: FontWeight.w700,
-                        color: Colors.white,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -165,7 +177,7 @@ class _SplashScreenState extends State<SplashScreen>
                       builder: (context, _) => LinearProgressIndicator(
                         value: _intro.value,
                         minHeight: 3,
-                        color: AppColors.red,
+                        color: isWallpaper ? AppColors.green : AppColors.red,
                         backgroundColor: const Color(0xFF2A2A2A),
                       ),
                     ),
@@ -176,6 +188,51 @@ class _SplashScreenState extends State<SplashScreen>
           ],
         ),
       ),
+    );
+  }
+}
+
+class _WallpaperSplashMark extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 78,
+          height: 78,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFA8EF3A), Color(0xFF38BDF8)],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFFA8EF3A).withValues(alpha: 0.28),
+                blurRadius: 28,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.auto_awesome_mosaic_rounded,
+            size: 38,
+            color: Color(0xFF0B1009),
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          'Ayoma Walls',
+          style: uStyle(
+            28,
+            weight: FontWeight.w800,
+            color: Colors.white,
+            letterSpacing: -0.8,
+          ),
+        ),
+      ],
     );
   }
 }

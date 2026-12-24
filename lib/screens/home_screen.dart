@@ -18,6 +18,7 @@ class HomeScreen extends StatelessWidget {
     required this.onCategory,
     required this.onPlay,
     required this.onSubscribe,
+    required this.onGoToMalipo,
     required this.onSeeAll,
   });
 
@@ -25,11 +26,13 @@ class HomeScreen extends StatelessWidget {
   final ValueChanged<String> onCategory;
   final ValueChanged<Channel> onPlay;
   final VoidCallback onSubscribe;
+  final VoidCallback onGoToMalipo;
   final VoidCallback onSeeAll;
 
   @override
   Widget build(BuildContext context) {
-    final channels = AppScope.of(context).catalog.channels;
+    final state = AppScope.of(context);
+    final channels = state.catalog.channels;
     final filtered = category == allCategory
         ? channels
         : channels.where((c) => c.category == category).toList();
@@ -46,6 +49,8 @@ class HomeScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _HeroCarousel(onPlay: onPlay),
+            if (state.paymentsEnabled)
+              _UnlockChannelsButton(onTap: onGoToMalipo),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
               child: Column(
@@ -114,7 +119,8 @@ class HomeScreen extends StatelessWidget {
                 ],
               ),
             ),
-            _UpgradeCard(onSubscribe: onSubscribe),
+            if (state.paymentsEnabled)
+              _UpgradeCard(onSubscribe: onSubscribe),
           ],
         ),
       ),
@@ -306,6 +312,136 @@ class _HeroSlide extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Prominent CTA placed directly below the hero carousel for free users,
+/// directing them straight to the Malipo tab.
+class _UnlockChannelsButton extends StatelessWidget {
+  const _UnlockChannelsButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    if (state.isSubscribed) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
+      child: Pressable(
+        onTap: onTap,
+        scale: 0.97,
+        semanticLabel: 'Fungua Chaneli zote',
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF1D3324), Color(0xFF15253A)],
+            ),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: AppColors.green.withValues(alpha: 0.85),
+              width: 1.3,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.green.withValues(alpha: 0.16),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppColors.green,
+                  borderRadius: BorderRadius.circular(13),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.green.withValues(alpha: 0.35),
+                      blurRadius: 12,
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  LucideIcons.crown,
+                  size: 22,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Fungua Chaneli zote',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: uStyle(
+                              14,
+                              weight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'HD kamili • Michezo, Filamu & Burudani zote',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: uStyle(
+                        10,
+                        weight: FontWeight.w600,
+                        color: const Color(0xFFB7C9BD),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: AppColors.green,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Lipia',
+                      style: uStyle(
+                        11,
+                        weight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    const Icon(
+                      LucideIcons.chevronRight,
+                      size: 14,
+                      color: AppColors.ink,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

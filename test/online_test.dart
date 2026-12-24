@@ -18,6 +18,8 @@ class FakeServer {
   Map<String, dynamic> user = {'planId': null, 'expiresAt': null, 'periodDays': 0, 'blocked': false};
   Map<String, dynamic> maintenance = {'enabled': false, 'message': ''};
   Map<String, dynamic> update = {'latestVersion': '1.0.0', 'minVersion': '1.0.0', 'force': false};
+  bool allChannelsFree = false;
+  bool wallpaperMode = false;
   int refreshToken = 1;
   String paymentStatus = 'pending';
 
@@ -52,16 +54,20 @@ class FakeServer {
           'serverTime': DateTime.now().toUtc().toIso8601String(),
           'user': user,
           'plans': plans,
-          'channels': [
-            {'id': 1, 'name': 'Ayoma Sports 1', 'category': 'Mpira', 'image': '', 'premium': true, 'viewers': '2.1K'},
-            {'id': 2, 'name': 'Ayoma Habari', 'category': 'Habari', 'image': '', 'premium': false, 'viewers': ''},
-          ],
+          'channels': wallpaperMode
+              ? <Object>[]
+              : [
+                  {'id': 1, 'name': 'Ayoma Sports 1', 'category': 'Mpira', 'image': '', 'premium': true, 'viewers': '2.1K'},
+                  {'id': 2, 'name': 'Ayoma Habari', 'category': 'Habari', 'image': '', 'premium': false, 'viewers': ''},
+                ],
           'slides': <Object>[],
           'config': {
             'maintenance': maintenance,
             'update': update,
             'supportWhatsApp': '255711111111',
             'refreshToken': refreshToken,
+            'allChannelsFree': allChannelsFree,
+            'wallpaperMode': wallpaperMode,
           },
         });
       case '/app/payments':
@@ -230,5 +236,58 @@ void main() {
     await state.sync(force: true);
     expect(server.requests.where((r) => r == 'POST /app/register').length, 2);
     expect(state.catalog.channels.length, 2);
+  });
+
+  testWidgets('allChannelsFree switch unlocks all channels and hides payment UI', (tester) async {
+    final server = FakeServer()..allChannelsFree = true;
+    final state = await loadOnline(server);
+    expect(state.allChannelsFree, isTrue);
+    expect(state.paymentsEnabled, isFalse);
+    for (final channel in state.catalog.channels) {
+      expect(state.canWatch(channel), isTrue);
+    }
+    await pumpApp(tester, state);
+    expect(find.text('Malipo'), findsNothing);
+    expect(find.text('MALIPO'), findsNothing);
+    expect(find.text('Fungua Chaneli zote'), findsNothing);
+
+    // Flipping back to per-channel admin setup restores paid locks and Malipo tab.
+    server.allChannelsFree = false;
+    await state.sync(force: true);
+    await tester.pump();
+    expect(state.paymentsEnabled, isTrue);
+    expect(state.canWatch(state.catalog.channels.first), isFalse);
+    expect(state.canWatch(state.catalog.channels.last), isTrue);
+    expect(find.text('Malipo'), findsOneWidget);
+    state.dispose();
+  });
+
+  testWidgets('wallpaperMode switch hides all channels and shows unlimited wallpapers UI', (tester) async {
+    final server = FakeServer()..wallpaperMode = true;
+    final state = await loadOnline(server);
+    expect(state.wallpaperMode, isTrue);
+    await pumpApp(tester, state);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Ayoma Walls'), findsOneWidget);
+    expect(find.text('Explore'), findsOneWidget);
+    expect(find.text('Collections'), findsOneWidget);
+    expect(find.text('Favorites'), findsOneWidget);
+
+    // Nothing related to channels, radio, schedule, or payments is rendered.
+    expect(find.text('Chagua chaneli'), findsNothing);
+    expect(find.text('Nyumbani'), findsNothing);
+    expect(find.text('Ratiba'), findsNothing);
+    expect(find.text('Redio'), findsNothing);
+    expect(find.text('Malipo'), findsNothing);
+    expect(find.text('Ayoma Sports 1'), findsNothing);
+
+    // Switching back to real channels restores the channels app immediately.
+    server.wallpaperMode = false;
+    await state.sync(force: true);
+    await tester.pump();
+    expect(find.text('Ayoma Walls'), findsNothing);
+    expect(find.text('Chagua chaneli'), findsOneWidget);
+    state.dispose();
   });
 }

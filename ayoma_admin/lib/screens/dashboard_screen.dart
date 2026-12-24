@@ -45,6 +45,12 @@ class DashboardScreen extends StatelessWidget {
                   (LucideIcons.tv, 'Channels', '${d['channelsActive']}', 'active', AppColors.text),
                 ],
               ),
+              const SectionLabel('App switches'),
+              _AppSwitchesCard(
+                allChannelsFree: d.allChannelsFree,
+                wallpaperMode: d.wallpaperMode,
+                onChanged: reload,
+              ),
               const SectionLabel('Quick actions'),
               _QuickActions(onOpenTab: onOpenTab, onChanged: reload),
               SectionLabel(
@@ -244,6 +250,97 @@ class _StatGrid extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _AppSwitchesCard extends StatefulWidget {
+  const _AppSwitchesCard({
+    required this.allChannelsFree,
+    required this.wallpaperMode,
+    required this.onChanged,
+  });
+
+  final bool allChannelsFree;
+  final bool wallpaperMode;
+  final Future<void> Function() onChanged;
+
+  @override
+  State<_AppSwitchesCard> createState() => _AppSwitchesCardState();
+}
+
+class _AppSwitchesCardState extends State<_AppSwitchesCard> {
+  bool _busy = false;
+
+  Future<void> _toggleFree(bool value) async {
+    final ok = await confirmDialog(
+      context,
+      title: value ? 'Make ALL channels free?' : 'Use per-channel free / paid setup?',
+      message: value
+          ? 'Every channel becomes free for all users right away, and payment screens are hidden.'
+          : 'Channels follow your per-channel Paid (MALIPO) setup.',
+      confirmLabel: value ? 'Make all free' : 'Use admin setup',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    final api = SessionScope.read(context).api;
+    final done = await runAction(
+      context,
+      () => api.updateSettings({'allChannelsFree': value}),
+      success: value ? 'All channels are now FREE' : 'Per-channel Free/Paid setup is active',
+    );
+    if (mounted) setState(() => _busy = false);
+    if (done) await widget.onChanged();
+  }
+
+  Future<void> _toggleWallpaper(bool value) async {
+    final ok = await confirmDialog(
+      context,
+      title: value ? 'Switch app to Wallpapers-only?' : 'Switch app back to Real Channels?',
+      message: value
+          ? 'All channels are completely hidden and users only see the unlimited HD Wallpapers app.'
+          : 'Users return to the real AyomaMax channels app.',
+      confirmLabel: value ? 'Wallpapers UI' : 'Channels UI',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    final api = SessionScope.read(context).api;
+    final done = await runAction(
+      context,
+      () => api.updateSettings({'wallpaperMode': value}),
+      success: value ? 'Switched to Wallpapers-only UI' : 'Switched to Real Channels UI',
+    );
+    if (mounted) setState(() => _busy = false);
+    if (done) await widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Panel(
+      borderColor: widget.wallpaperMode
+          ? AppColors.blue
+          : (widget.allChannelsFree ? AppColors.green : null),
+      child: Column(
+        children: [
+          SwitchRow(
+            title: widget.allChannelsFree ? 'All channels: FREE' : 'Channels: Admin setup (Free / Paid)',
+            subtitle: widget.allChannelsFree
+                ? 'All channels unlocked for everyone'
+                : 'Follows each channel\'s MALIPO setting',
+            value: widget.allChannelsFree,
+            onChanged: _busy ? null : _toggleFree,
+          ),
+          const Divider(height: 16),
+          SwitchRow(
+            title: widget.wallpaperMode ? 'App UI: Wallpapers only' : 'App UI: Real channels app',
+            subtitle: widget.wallpaperMode
+                ? 'Channels hidden • unlimited wallpapers gallery'
+                : 'Live TV channels, schedule & radio visible',
+            value: widget.wallpaperMode,
+            onChanged: _busy ? null : _toggleWallpaper,
+          ),
+        ],
+      ),
     );
   }
 }

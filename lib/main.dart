@@ -9,6 +9,7 @@ import 'services/api.dart';
 import 'services/push.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
+import 'wallpapers/wallpaper_shell.dart';
 import 'widgets/app_restarter.dart';
 import 'widgets/remote_control.dart';
 
@@ -67,7 +68,7 @@ class AyomaApp extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 560),
                   child: const RemoteControl(
-                    child: SplashGate(child: AppShell()),
+                    child: SplashGate(child: _AppModeRouter()),
                   ),
                 ),
               ),
@@ -76,5 +77,17 @@ class AyomaApp extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Switches cleanly between the live channels app and the standalone
+/// unlimited wallpapers gallery based on the admin remote switch.
+class _AppModeRouter extends StatelessWidget {
+  const _AppModeRouter();
+
+  @override
+  Widget build(BuildContext context) {
+    final wallpaperMode = AppScope.of(context).wallpaperMode;
+    return wallpaperMode ? const WallpaperShell() : const AppShell();
   }
 }

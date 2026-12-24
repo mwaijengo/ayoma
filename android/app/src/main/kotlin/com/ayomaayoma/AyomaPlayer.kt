@@ -10,6 +10,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -64,6 +65,7 @@ data class PlayerSource(
     val clearKeys: List<Pair<String, String>>,
     val maxHeight: Int,
     val muted: Boolean,
+    val audioOnly: Boolean = false,
 ) {
     companion object {
         fun from(args: Map<*, *>): PlayerSource {
@@ -74,18 +76,20 @@ data class PlayerSource(
                 val key = map["key"]?.toString().orEmpty()
                 if (kid.isEmpty() || key.isEmpty()) null else kid to key
             }
+            val audioOnly = args["audioOnly"] == true
             val (url, urlHeaders) = splitUrlHeaders(args["url"]?.toString().orEmpty())
             val headers = urlHeaders + stringMap(args["headers"]).mapKeys { canonicalHeader(it.key) }
             return PlayerSource(
                 url = url,
                 streamType = args["streamType"]?.toString() ?: "auto",
-                headers = mergeHeaders(url, headers),
+                headers = mergeHeaders(url, headers, audioOnly = audioOnly),
                 drmType = drm["type"]?.toString() ?: "none",
                 licenseUrl = drm["licenseUrl"]?.toString().orEmpty(),
                 licenseHeaders = stringMap(drm["licenseHeaders"]),
                 clearKeys = keys,
                 maxHeight = (args["maxHeight"] as? Number)?.toInt() ?: 0,
                 muted = args["muted"] == true,
+                audioOnly = audioOnly,
             )
         }
 
@@ -145,7 +149,7 @@ data class PlayerSource(
         }
 
         /** What a browser would send for this kind of link, before the channel's own headers. */
-        private fun defaultHeaders(url: String): Map<String, String> {
+        private fun defaultHeaders(url: String, audioOnly: Boolean = false): Map<String, String> {
             val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return emptyMap()
             val scheme = uri.scheme?.lowercase()
             if ((scheme != "http" && scheme != "https") || uri.host.isNullOrEmpty()) return emptyMap()
@@ -154,6 +158,11 @@ data class PlayerSource(
                 "Accept-Language" to "en-US,en;q=0.9,sw;q=0.8",
                 "Connection" to "keep-alive",
             )
+            if (audioOnly) {
+                common["Accept"] = "*/*"
+                common["Icy-MetaData"] = "1"
+                return common
+            }
             if (isDirectMedia(url)) {
                 common["Accept"] = "*/*"
                 return common
@@ -170,7 +179,7 @@ data class PlayerSource(
          * Browser-like defaults for the link, then everything the admin set on top
          * (the admin always wins). Direct media never carries browser-only headers.
          */
-        fun mergeHeaders(url: String, explicit: Map<String, String>): Map<String, String> {
+        fun mergeHeaders(url: String, explicit: Map<String, String>, audioOnly: Boolean = false): Map<String, String> {
             val merged = LinkedHashMap<String, String>()
             fun put(rawName: String, rawValue: String) {
                 val name = canonicalHeader(rawName)
@@ -179,9 +188,9 @@ data class PlayerSource(
                 merged.keys.firstOrNull { it.equals(name, ignoreCase = true) }?.let(merged::remove)
                 merged[name] = value
             }
-            defaultHeaders(url).forEach(::put)
+            defaultHeaders(url, audioOnly = audioOnly).forEach(::put)
             explicit.forEach(::put)
-            if (isDirectMedia(url)) merged.keys.removeAll { it.lowercase() in browserOnlyHeaders }
+            if (audioOnly || isDirectMedia(url)) merged.keys.removeAll { it.lowercase() in browserOnlyHeaders }
             return merged
         }
 
@@ -257,6 +266,7 @@ class AyomaPlayerPlugin(
     private val keepScreenOn: (Boolean) -> Unit,
 ) : MethodChannel.MethodCallHandler {
     private val players = HashMap<Long, AyomaPlayer>()
+    private var nextAudioId = -100L
     private val channel = MethodChannel(messenger, "ayoma/player")
     private val http: OkHttpClient by lazy { streamClient() }
 
@@ -295,15 +305,25 @@ class AyomaPlayerPlugin(
             when (call.method) {
                 "create" -> {
                     val source = PlayerSource.from(call.arguments as Map<*, *>)
-                    val producer = textures.createSurfaceProducer()
-                    val id = producer.id()
-                    val events = EventChannel(messenger, "ayoma/player/$id")
-                    players[id] = AyomaPlayer(context, http, producer, events, source)
-                    result.success(id)
+                    if (source.audioOnly) {
+                        val id = nextAudioId--
+                        val events = EventChannel(messenger, "ayoma/player/$id")
+                        players[id] = AyomaPlayer(context, http, null, events, source)
+                        result.success(id)
+                    } else {
+                        val producer = textures.createSurfaceProducer()
+                        val id = producer.id()
+                        val events = EventChannel(messenger, "ayoma/player/$id")
+                        players[id] = AyomaPlayer(context, http, producer, events, source)
+                        result.success(id)
+                    }
                 }
                 "play" -> withPlayer(call, result) { it.play() }
                 "pause" -> withPlayer(call, result) { it.pause() }
                 "setMuted" -> withPlayer(call, result) { it.setMuted(call.argument<Boolean>("muted") == true) }
+                "setVolume" -> withPlayer(call, result) {
+                    it.setVolume((call.argument<Number>("volume")?.toFloat() ?: 1f).coerceIn(0f, 1f))
+                }
                 "setMaxHeight" -> withPlayer(call, result) { it.setMaxHeight(call.argument<Int>("maxHeight") ?: 0) }
                 "retry" -> withPlayer(call, result) { it.retry() }
                 "keepScreenOn" -> {
@@ -321,7 +341,7 @@ class AyomaPlayerPlugin(
         }
     }
 
-    private fun idOf(call: MethodCall): Long = (call.argument<Number>("id") ?: -1).toLong()
+    private fun idOf(call: MethodCall): Long = (call.argument<Number>("id") ?: Long.MIN_VALUE).toLong()
 
     private inline fun withPlayer(call: MethodCall, result: MethodChannel.Result, action: (AyomaPlayer) -> Unit) {
         val player = players[idOf(call)]
@@ -344,7 +364,7 @@ class AyomaPlayerPlugin(
 class AyomaPlayer(
     context: Context,
     private val http: OkHttpClient,
-    private val producer: TextureRegistry.SurfaceProducer,
+    private val producer: TextureRegistry.SurfaceProducer?,
     private val events: EventChannel,
     private val source: PlayerSource,
 ) : Player.Listener, TextureRegistry.SurfaceProducer.Callback, EventChannel.StreamHandler {
@@ -357,6 +377,7 @@ class AyomaPlayer(
     private var surfaceHeight = 0
     private var attachedSurface: Surface? = null
     private var released = false
+    private var resolvedUrl: String = source.url
 
     /** Resolved MIME type (or [PROGRESSIVE]); null while a probe is still running. */
     private var format: String? = null
@@ -375,12 +396,20 @@ class AyomaPlayer(
             .forceEnableMediaCodecAsynchronousQueueing()
 
         // Holds enough ahead that short dips never empty the audio buffer (scratchy sound).
-        // Starts after ~1.5s so the first picture still appears quickly.
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(25_000, 55_000, 1_500, 5_000)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .setBackBuffer(0, false)
-            .build()
+        // Audio-only radio uses a faster startup buffer so stations tune in quickly.
+        val loadControl = if (source.audioOnly) {
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(6_000, 20_000, 800, 2_000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .setBackBuffer(0, false)
+                .build()
+        } else {
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(25_000, 55_000, 1_500, 5_000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .setBackBuffer(0, false)
+                .build()
+        }
 
         // Start near 360p so the first segments fill cleanly; ABR climbs from there.
         val bandwidth = DefaultBandwidthMeter.Builder(context)
@@ -413,7 +442,9 @@ class AyomaPlayer(
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .setContentType(
+                        if (source.audioOnly) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE,
+                    )
                     .build(),
                 true,
             )
@@ -424,24 +455,29 @@ class AyomaPlayer(
         player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
         player.addListener(this)
         player.volume = if (source.muted) 0f else 1f
-        applyMaxHeight(source.maxHeight)
+        if (!source.audioOnly) applyMaxHeight(source.maxHeight)
 
         events.setStreamHandler(this)
-        producer.setCallback(this)
-        // Sized up front for the best quality allowed, so quality changes need no new surface.
-        val hd = source.maxHeight == 0 || source.maxHeight > 720
-        surfaceWidth = if (hd) 1920 else 1280
-        surfaceHeight = if (hd) 1080 else 720
-        producer.setSize(surfaceWidth, surfaceHeight)
-        attachSurface()
+        if (producer != null) {
+            producer.setCallback(this)
+            // Sized up front for the best quality allowed, so quality changes need no new surface.
+            val hd = source.maxHeight == 0 || source.maxHeight > 720
+            surfaceWidth = if (hd) 1920 else 1280
+            surfaceHeight = if (hd) 1080 else 720
+            producer.setSize(surfaceWidth, surfaceHeight)
+            attachSurface()
+        }
 
         player.playWhenReady = true
-        val known = when (source.streamType) {
-            "hls" -> MimeTypes.APPLICATION_M3U8
-            "dash" -> MimeTypes.APPLICATION_MPD
-            "smooth" -> MimeTypes.APPLICATION_SS
-            "rtsp" -> MimeTypes.APPLICATION_RTSP
-            "ts", "progressive" -> PROGRESSIVE
+        val lowerUrl = source.url.substringBefore('#').substringBefore('?').lowercase()
+        val known = when {
+            source.streamType == "hls" -> MimeTypes.APPLICATION_M3U8
+            source.streamType == "dash" -> MimeTypes.APPLICATION_MPD
+            source.streamType == "smooth" -> MimeTypes.APPLICATION_SS
+            source.streamType == "rtsp" -> MimeTypes.APPLICATION_RTSP
+            source.streamType == "ts" || source.streamType == "progressive" -> PROGRESSIVE
+            source.audioOnly && !lowerUrl.endsWith(".pls") && !lowerUrl.endsWith(".m3u") && !lowerUrl.contains(".m3u8") ->
+                PROGRESSIVE
             else -> formatFromUrl(source.url) ?: detected[source.url]
         }
         if (known == WEB_PAGE) {
@@ -459,7 +495,13 @@ class AyomaPlayer(
         sendState()
         thread(name = "ayoma-probe") {
             val found = probe()?.takeIf { it != tried }
-                ?: if (tried == MimeTypes.APPLICATION_M3U8) PROGRESSIVE else MimeTypes.APPLICATION_M3U8
+                ?: if (source.audioOnly && tried != PROGRESSIVE) {
+                    PROGRESSIVE
+                } else if (tried == MimeTypes.APPLICATION_M3U8) {
+                    PROGRESSIVE
+                } else {
+                    MimeTypes.APPLICATION_M3U8
+                }
             if (tried != null) detected[source.url] = found
             handler.post {
                 if (released) return@post
@@ -475,7 +517,7 @@ class AyomaPlayer(
 
     private fun load(format: String) {
         this.format = format
-        val builder = MediaItem.Builder().setUri(source.url)
+        val builder = MediaItem.Builder().setUri(resolvedUrl)
         if (format != PROGRESSIVE) builder.setMimeType(format)
         player.setMediaItem(builder.build())
         player.prepare()
@@ -500,8 +542,16 @@ class AyomaPlayer(
             if (!response.isSuccessful) return@runCatching null
             formatFromUrl(response.request.url.toString())?.let { return@runCatching it }
             val type = response.header("Content-Type").orEmpty().lowercase()
+            if (source.audioOnly && ("x-scpls" in type || "mpegurl" in type)) {
+                val body = response.body?.string().orEmpty()
+                val extracted = extractPlaylistUrl(body)
+                if (extracted != null) {
+                    resolvedUrl = extracted
+                    return@runCatching formatFromUrl(extracted) ?: PROGRESSIVE
+                }
+            }
             formatFromContentType(type)?.let { return@runCatching it }
-            if ("text/html" in type) return@runCatching WEB_PAGE
+            if ("text/html" in type) return@runCatching if (source.audioOnly) PROGRESSIVE else WEB_PAGE
             val head = ByteArray(4096)
             var read = 0
             response.body?.byteStream()?.let { input ->
@@ -509,6 +559,13 @@ class AyomaPlayer(
                     val n = input.read(head, read, head.size - read)
                     if (n <= 0) break
                     read += n
+                }
+            }
+            if (source.audioOnly) {
+                val extracted = extractPlaylistUrl(String(head, 0, read, Charsets.UTF_8))
+                if (extracted != null) {
+                    resolvedUrl = extracted
+                    return@runCatching formatFromUrl(extracted) ?: PROGRESSIVE
                 }
             }
             formatFromBytes(head, read)
@@ -568,6 +625,10 @@ class AyomaPlayer(
         player.volume = if (muted) 0f else 1f
     }
 
+    fun setVolume(volume: Float) {
+        player.volume = volume.coerceIn(0f, 1f)
+    }
+
     fun setMaxHeight(maxHeight: Int) = applyMaxHeight(maxHeight)
 
     fun retry() {
@@ -596,14 +657,14 @@ class AyomaPlayer(
         sink = null
         player.removeListener(this)
         player.release()
-        producer.setCallback(null)
-        producer.release()
+        producer?.setCallback(null)
+        producer?.release()
         attachedSurface = null
     }
 
     /** Only hands ExoPlayer a new surface when Flutter actually replaced it. */
     private fun attachSurface() {
-        val surface = producer.surface
+        val surface = producer?.surface ?: return
         if (surface === attachedSurface) return
         attachedSurface = surface
         player.setVideoSurface(surface)
@@ -618,11 +679,21 @@ class AyomaPlayer(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) = sendState()
 
+    override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+        val title = listOfNotNull(
+            mediaMetadata.title?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+            mediaMetadata.displayTitle?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+            mediaMetadata.station?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+        ).firstOrNull() ?: return
+        send(mapOf("event" to "metadata", "title" to title))
+    }
+
     /**
      * Adaptive streams change resolution often. Resizing (and so replacing) the
      * surface each time stalls the decoder, so the surface only ever grows.
      */
     override fun onVideoSizeChanged(videoSize: VideoSize) {
+        val surfaceProducer = producer ?: return
         if (videoSize.width == 0 || videoSize.height == 0) return
         val width = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt()
         // The picture is drawn stretched to the surface, so the surface must have the video's
@@ -633,7 +704,7 @@ class AyomaPlayer(
         if (shapeChanged || width > surfaceWidth || videoSize.height > surfaceHeight) {
             surfaceWidth = width
             surfaceHeight = videoSize.height
-            producer.setSize(surfaceWidth, surfaceHeight)
+            surfaceProducer.setSize(surfaceWidth, surfaceHeight)
             attachSurface()
         }
         send(mapOf("event" to "size", "width" to width, "height" to videoSize.height))
@@ -680,7 +751,8 @@ class AyomaPlayer(
     // SurfaceProducer.Callback: the surface is torn down when the app is backgrounded.
 
     override fun onSurfaceAvailable() {
-        producer.setSize(surfaceWidth, surfaceHeight)
+        val surfaceProducer = producer ?: return
+        surfaceProducer.setSize(surfaceWidth, surfaceHeight)
         attachSurface()
     }
 
@@ -715,6 +787,21 @@ class AyomaPlayer(
 
         /** Formats found by probing, so reopening a channel skips the probe. */
         private val detected = ConcurrentHashMap<String, String>()
+
+        private val plsUrl = Regex("""(?im)^File\d+\s*=\s*(https?://\S+)""")
+        private val plainUrl = Regex("""(?m)^(https?://\S+)""")
+
+        /** Extracts the first stream URL from `.pls` or simple `.m3u` radio playlists. */
+        fun extractPlaylistUrl(text: String): String? {
+            if (text.contains("#EXT-X-")) return null
+            if (text.contains("[playlist]", ignoreCase = true)) {
+                return plsUrl.find(text)?.groupValues?.getOrNull(1)?.trim()
+            }
+            if (text.trimStart().startsWith("#EXTM3U", ignoreCase = true)) {
+                return plainUrl.find(text)?.groupValues?.getOrNull(1)?.trim()
+            }
+            return null
+        }
 
         private val progressiveExtensions = setOf(
             "mp4", "m4v", "m4a", "mkv", "webm", "mov", "3gp", "ts", "mts", "flv", "mp3", "aac", "ogg", "wav",

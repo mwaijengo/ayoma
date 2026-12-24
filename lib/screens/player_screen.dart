@@ -166,7 +166,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       setState(() {
         _loading = false;
         _error = e.message;
-        _needsPayment = e.status == 402;
+        _needsPayment = _settings.paymentsEnabled && e.status == 402;
       });
     } catch (_) {
       if (!mounted) return;
@@ -204,6 +204,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           _error = event.message;
           _errorLink = event.openUrl;
         });
+      case PlayerMetadataEvent():
+        break;
     }
   }
 

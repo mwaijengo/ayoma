@@ -29,82 +29,84 @@ class SettingsScreen extends StatelessWidget {
               'Settings',
               style: uStyle(25, weight: FontWeight.w800, letterSpacing: -1),
             ),
-            const SizedBox(height: 20),
-            GlowCard(
-              radius: 18,
-              color: AppColors.surface,
-              borderColor: AppColors.green,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        LucideIcons.crown,
-                        size: 17,
-                        color: AppColors.green,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          plan == null
-                              ? 'KIFURUSHI CHA BURE'
-                              : 'KIFURUSHI: ${plan.name.toUpperCase()}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: uStyle(
-                            10,
-                            weight: FontWeight.w800,
-                            color: AppColors.green,
+            if (state.paymentsEnabled) ...[
+              const SizedBox(height: 20),
+              GlowCard(
+                radius: 18,
+                color: AppColors.surface,
+                borderColor: AppColors.green,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          LucideIcons.crown,
+                          size: 17,
+                          color: AppColors.green,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            plan == null
+                                ? 'KIFURUSHI CHA BURE'
+                                : 'KIFURUSHI: ${plan.name.toUpperCase()}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: uStyle(
+                              10,
+                              weight: FontWeight.w800,
+                              color: AppColors.green,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
+                        const SizedBox(width: 8),
+                        Text(
+                          plan == null ? 'Unaweza kulipia' : 'Kinatumika',
+                          style: uStyle(9, color: AppColors.muted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    if (plan == null) ...[
                       Text(
-                        plan == null ? 'Unaweza kulipia' : 'Kinatumika',
-                        style: uStyle(9, color: AppColors.muted),
+                        'Siku 0 zimebaki',
+                        style: uStyle(
+                          24,
+                          weight: FontWeight.w800,
+                          letterSpacing: -1,
+                        ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  if (plan == null) ...[
-                    Text(
-                      'Siku 0 zimebaki',
-                      style: uStyle(
-                        24,
-                        weight: FontWeight.w800,
-                        letterSpacing: -1,
+                      const SizedBox(height: 12),
+                      const ProgressBar(
+                        value: 0.03,
+                        height: 4,
+                        track: Color(0xFF2A312E),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    const ProgressBar(
-                      value: 0.03,
-                      height: 4,
-                      track: Color(0xFF2A312E),
-                    ),
-                  ] else
-                    CountdownBuilder(
-                      builder: (context, remaining, fraction) => Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          CountdownUnits(remaining: remaining, compact: true),
-                          const SizedBox(height: 12),
-                          ProgressBar(
-                            value: fraction,
-                            height: 4,
-                            track: const Color(0xFF2A312E),
-                          ),
-                        ],
+                    ] else
+                      CountdownBuilder(
+                        builder: (context, remaining, fraction) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            CountdownUnits(remaining: remaining, compact: true),
+                            const SizedBox(height: 12),
+                            ProgressBar(
+                              value: fraction,
+                              height: 4,
+                              track: const Color(0xFF2A312E),
+                            ),
+                          ],
+                        ),
                       ),
+                    const SizedBox(height: 18),
+                    AppButton(
+                      label: plan == null ? 'Chagua kifurushi' : 'Ongeza muda',
+                      onTap: onSubscribe,
                     ),
-                  const SizedBox(height: 18),
-                  AppButton(
-                    label: plan == null ? 'Chagua kifurushi' : 'Ongeza muda',
-                    onTap: onSubscribe,
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
             const _SettingsLabel('SIMU HII'),
             _SettingsGroup(
               children: [

@@ -58,7 +58,7 @@ class MoreScreen extends StatelessWidget {
                   _Item(
                     icon: LucideIcons.slidersHorizontal,
                     title: 'App settings',
-                    subtitle: 'Maintenance, force update, WhatsApp, refresh apps',
+                    subtitle: 'Channel access, wallpapers mode, maintenance, update, refresh',
                     onTap: () => open(const SettingsScreen()),
                   ),
                   _Item(

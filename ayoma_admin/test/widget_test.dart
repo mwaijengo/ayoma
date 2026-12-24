@@ -36,6 +36,10 @@ const _dashboard = {
     {'day': '2026-10-21', 'revenue': 9000},
     {'day': '2026-10-22', 'revenue': 17000},
   ],
+  'controls': {
+    'allChannelsFree': false,
+    'wallpaperMode': false,
+  },
   'recentPayments': [],
 };
 
@@ -58,6 +62,20 @@ MockClient _server({List<http.Request>? log}) => MockClient((req) async {
     return _json({'ok': false, 'error': 'Session expired. Log in again.'}, 401);
   }
   if (path.endsWith('/admin/dashboard')) return _json(_dashboard);
+  if (path.endsWith('/admin/settings')) {
+    return _json({
+      'ok': true,
+      'settings': {
+        'maintenance': {'enabled': false, 'message': ''},
+        'appUpdate': {'latestVersion': '1.0.0', 'minVersion': '1.0.0', 'force': false, 'message': '', 'url': ''},
+        'supportWhatsApp': '255700000000',
+        'refreshToken': 1,
+        'allChannelsFree': false,
+        'wallpaperMode': false,
+        'services': {'sonicPesa': true, 'sonicPesaWebhook': true, 'push': true},
+      },
+    });
+  }
   return _json({'ok': false, 'error': 'Not found'}, 404);
 });
 

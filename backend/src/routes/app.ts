@@ -84,11 +84,24 @@ appRouter.get(
       [user.id, info.platform ?? null, info.appVersion ?? null],
     );
 
-    const [plans, channels, slides, config] = await Promise.all([
+    const config = await getAppConfig();
+    if (config.wallpaperMode) {
+      res.json({
+        ok: true,
+        serverTime: new Date(),
+        user: appUser(user),
+        plans: [],
+        channels: [],
+        slides: [],
+        config,
+      });
+      return;
+    }
+
+    const [plans, channels, slides] = await Promise.all([
       query<PlanRow>('SELECT * FROM plans WHERE active ORDER BY sort_order, price_tzs'),
       query<ChannelRow>('SELECT * FROM channels WHERE active ORDER BY sort_order, id'),
       query<SlideRow>('SELECT * FROM slides WHERE active ORDER BY sort_order, id'),
-      getAppConfig(),
     ]);
 
     res.json({
@@ -119,11 +132,15 @@ appRouter.get(
   route(async (req, res) => {
     const { user } = req as DeviceRequest;
     if (user.blocked) throw new HttpError(403, 'Akaunti hii imezuiwa.', 'BLOCKED');
+    const config = await getAppConfig();
+    if (config.wallpaperMode) {
+      throw new HttpError(404, 'Chaneli haipatikani', 'CHANNEL_NOT_FOUND');
+    }
     const channel = await queryOne<ChannelRow>('SELECT * FROM channels WHERE id = $1 AND active', [
       intParam(req, 'id'),
     ]);
     if (!channel) throw new HttpError(404, 'Chaneli haipatikani', 'CHANNEL_NOT_FOUND');
-    if (channel.premium && !isSubscribed(user)) {
+    if (!config.allChannelsFree && channel.premium && !isSubscribed(user)) {
       throw new HttpError(402, 'Lipia kifurushi kutazama chaneli hii.', 'SUBSCRIPTION_REQUIRED');
     }
     if (!channel.stream_url) {

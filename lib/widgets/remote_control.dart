@@ -134,6 +134,7 @@ class _RemoteControlState extends State<RemoteControl> with WidgetsBindingObserv
       return _UpdateRequiredScreen(
         version: state.config.latestVersion,
         message: state.config.updateMessage,
+        wallpaperMode: state.wallpaperMode,
         onDownload: () => _openUpdate(state),
       );
     }
@@ -166,11 +167,17 @@ class _RemoteControlState extends State<RemoteControl> with WidgetsBindingObserv
 
 /// Covers the whole app until the user installs the version the admin requires.
 class _UpdateRequiredScreen extends StatelessWidget {
-  const _UpdateRequiredScreen({required this.version, required this.message, required this.onDownload});
+  const _UpdateRequiredScreen({
+    required this.version,
+    required this.message,
+    required this.onDownload,
+    this.wallpaperMode = false,
+  });
 
   final String version;
   final String message;
   final VoidCallback onDownload;
+  final bool wallpaperMode;
 
   @override
   Widget build(BuildContext context) {
@@ -189,17 +196,30 @@ class _UpdateRequiredScreen extends StatelessWidget {
                     child: SingleChildScrollView(
                       child: Column(
                         children: [
-                          Image.asset('assets/brand/ayoma_logo.png', width: 230),
+                          if (wallpaperMode)
+                            Container(
+                              width: 80,
+                              height: 80,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(24),
+                                color: AppColors.green,
+                              ),
+                              child: const Icon(LucideIcons.sparkles, size: 38, color: AppColors.ink),
+                            )
+                          else
+                            Image.asset('assets/brand/ayoma_logo.png', width: 230),
                           const SizedBox(height: 34),
                           Text(
-                            version.isEmpty ? 'Toleo jipya' : 'Toleo jipya $version',
+                            version.isEmpty ? 'Kuna toleo jipya' : 'Toleo jipya $version',
                             textAlign: TextAlign.center,
                             style: uStyle(26, weight: FontWeight.w800, letterSpacing: -0.4),
                           ),
                           const SizedBox(height: 16),
                           Text(
                             message.isEmpty
-                                ? 'Toleo hili halitumiki tena. Download toleo jipya ili uendelee kutazama.'
+                                ? (wallpaperMode
+                                    ? 'Toleo jipya linapatikana. Pakua sasa kuendelea.'
+                                    : 'Toleo hili halitumiki tena. Download toleo jipya ili uendelee kutazama.')
                                 : message,
                             textAlign: TextAlign.center,
                             style: uStyle(16, color: AppColors.text, height: 1.6),

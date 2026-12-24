@@ -36,6 +36,9 @@ class AdminApi {
   Future<void> setChannelActive(int id, bool active) =>
       client.patch('/admin/channels/$id/active', {'active': active});
 
+  Future<void> setChannelPremium(int id, bool premium) =>
+      client.patch('/admin/channels/$id/premium', {'premium': premium});
+
   Future<void> deleteChannel(int id) => client.delete('/admin/channels/$id');
 
   // Carousel

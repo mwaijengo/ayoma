@@ -1,6 +1,7 @@
 import { query } from '../db/pool';
 import { HttpError } from '../lib/http';
 import { pushConfigured, sendToTokens, type PushResult } from './push';
+import { getSetting } from './settings';
 
 export const NOTIFICATION_TARGETS = ['all', 'premium', 'free', 'expired', 'expiring', 'user'] as const;
 export type NotificationTarget = (typeof NOTIFICATION_TARGETS)[number];
@@ -90,6 +91,11 @@ const AUTO_REMINDERS = {
  */
 export async function runAutoReminders(): Promise<void> {
   if (!pushConfigured()) return;
+  const [channelAccess, appMode] = await Promise.all([
+    getSetting('channel_access'),
+    getSetting('app_mode'),
+  ]);
+  if (channelAccess.allFree || appMode.wallpaperOnly) return;
   for (const kind of ['expiring', 'expired'] as const) {
     const { column, window } = AUTO_REMINDERS[kind];
     const rows = await query<{ fcm_token: string }>(

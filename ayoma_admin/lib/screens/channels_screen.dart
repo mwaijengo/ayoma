@@ -134,7 +134,10 @@ class _ChannelTile extends StatelessWidget {
                         spacing: 5,
                         runSpacing: 4,
                         children: [
-                          if (c.premium) const Pill('MALIPO', color: AppColors.green, icon: LucideIcons.crown),
+                          if (c.premium)
+                            const Pill('MALIPO', color: AppColors.green, icon: LucideIcons.crown)
+                          else
+                            const Pill('FREE', color: AppColors.muted),
                           if (c.drmType != DrmType.none)
                             Pill(c.drmType.label.toUpperCase(), color: AppColors.blue, icon: LucideIcons.keyRound),
                           if (c.referer.isNotEmpty || c.origin.isNotEmpty || c.headers.isNotEmpty)
@@ -163,6 +166,16 @@ class _ChannelTile extends StatelessWidget {
                       color: AppColors.surface2,
                       onSelected: (v) async {
                         if (v == 'edit') return onEdit();
+                        if (v == 'toggle_premium') {
+                          final next = !c.premium;
+                          final ok = await runAction(
+                            context,
+                            () => api.setChannelPremium(c.id!, next),
+                            success: next ? '${c.name} set to Paid (MALIPO)' : '${c.name} set to Free',
+                          );
+                          if (ok) await onChanged();
+                          return;
+                        }
                         final ok = await confirmDialog(
                           context,
                           title: 'Delete ${c.name}?',
@@ -174,9 +187,13 @@ class _ChannelTile extends StatelessWidget {
                         final done = await runAction(context, () => api.deleteChannel(c.id!), success: 'Channel deleted');
                         if (done) await onChanged();
                       },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'edit', child: Text('Edit')),
-                        PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppColors.error))),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                        PopupMenuItem(
+                          value: 'toggle_premium',
+                          child: Text(c.premium ? 'Set as Free' : 'Set as Paid (MALIPO)'),
+                        ),
+                        const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppColors.error))),
                       ],
                     ),
                   ],

@@ -12,6 +12,8 @@ import 'home_screen.dart';
 import 'malipo_screen.dart';
 import 'payment_sheet.dart';
 import 'player_screen.dart';
+import 'radio_screen.dart';
+import 'ratiba_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
 
@@ -22,7 +24,12 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-const _settingsTab = 3;
+const _homeTab = 0;
+const _ratibaTab = 1;
+const _radioTab = 2;
+const _malipoTab = 3;
+const _searchTab = 4;
+const _settingsTab = 5;
 
 class _AppShellState extends State<AppShell> {
   late final int _tab = AppRestarter.of(context).tab;
@@ -31,6 +38,7 @@ class _AppShellState extends State<AppShell> {
   Future<void> _play(Channel channel) async {
     final state = AppScope.read(context);
     if (state.canWatch(channel)) {
+      if (state.radio.playing) state.radio.pause();
       await openPlayer(context, channel);
       return;
     }
@@ -39,6 +47,7 @@ class _AppShellState extends State<AppShell> {
       state.catalog.recommendedPlan,
     );
     if (activated && mounted && state.canWatch(channel)) {
+      if (state.radio.playing) state.radio.pause();
       await openPlayer(context, channel);
     }
   }
@@ -60,17 +69,21 @@ class _AppShellState extends State<AppShell> {
     AppRestarter.restart(context, tab: index, quick: true);
   }
 
-  Widget _page() {
+  Widget _page(bool paymentsEnabled) {
     return switch (_tab) {
-      1 => MalipoScreen(onSelectPlan: _openPlan),
-      2 => SearchScreen(onPlay: _play),
+      _ratibaTab => const RatibaScreen(),
+      _radioTab => const RadioScreen(),
+      _malipoTab when paymentsEnabled =>
+        MalipoScreen(onSelectPlan: _openPlan),
+      _searchTab => SearchScreen(onPlay: _play),
       _settingsTab => SettingsScreen(onSubscribe: _openPlan),
       _ => HomeScreen(
         category: _category,
         onCategory: (value) => setState(() => _category = value),
         onPlay: _play,
         onSubscribe: _openPlan,
-        onSeeAll: () => _selectTab(2),
+        onGoToMalipo: () => _selectTab(_malipoTab),
+        onSeeAll: () => _selectTab(_searchTab),
       ),
     };
   }
@@ -83,6 +96,8 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final radio = state.radio;
     return PopScope(
       canPop: _tab == 0,
       onPopInvokedWithResult: (didPop, _) {
@@ -91,37 +106,64 @@ class _AppShellState extends State<AppShell> {
       child: Scaffold(
         backgroundColor: AppColors.bg,
         resizeToAvoidBottomInset: false,
-        body: _page(),
-        bottomNavigationBar: _BottomNav(index: _tab, onSelect: _selectTab),
+        body: _page(state.paymentsEnabled),
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RadioMiniBar(radio: radio),
+            _BottomNav(
+              index: _tab,
+              paymentsEnabled: state.paymentsEnabled,
+              onSelect: _selectTab,
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _NavItem {
-  const _NavItem(this.label, this.icon, this.activeIcon);
+  const _NavItem(this.tab, this.label, this.icon, this.activeIcon);
 
+  final int tab;
   final String label;
   final IconData icon;
   final IconData activeIcon;
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({required this.index, required this.onSelect});
+  const _BottomNav({
+    required this.index,
+    required this.paymentsEnabled,
+    required this.onSelect,
+  });
 
   final int index;
+  final bool paymentsEnabled;
   final ValueChanged<int> onSelect;
 
   static const _items = [
-    _NavItem('Nyumbani', LucideIcons.house, LucideIcons600.house),
-    _NavItem('Malipo', LucideIcons.crown, LucideIcons600.crown),
-    _NavItem('Tafuta', LucideIcons.search, LucideIcons600.search),
-    _NavItem('Settings', LucideIcons.settings, LucideIcons600.settings),
+    _NavItem(_homeTab, 'Nyumbani', LucideIcons.house, LucideIcons600.house),
+    _NavItem(_ratibaTab, 'Ratiba', LucideIcons.trophy, LucideIcons600.trophy),
+    _NavItem(_radioTab, 'Redio', LucideIcons.radio, LucideIcons600.radio),
+    _NavItem(_malipoTab, 'Malipo', LucideIcons.crown, LucideIcons600.crown),
+    _NavItem(_searchTab, 'Tafuta', LucideIcons.search, LucideIcons600.search),
+    _NavItem(
+      _settingsTab,
+      'Settings',
+      LucideIcons.settings,
+      LucideIcons600.settings,
+    ),
   ];
 
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
+    final visibleItems = [
+      for (final item in _items)
+        if (paymentsEnabled || item.tab != _malipoTab) item,
+    ];
     return Container(
       height: 72 + bottom,
       padding: EdgeInsets.only(bottom: bottom),
@@ -131,16 +173,16 @@ class _BottomNav extends StatelessWidget {
       ),
       child: Row(
         children: [
-          for (var i = 0; i < _items.length; i++)
+          for (final item in visibleItems)
             Expanded(
               child: Semantics(
                 button: true,
-                selected: i == index ? true : null,
-                label: _items[i].label,
+                selected: item.tab == index ? true : null,
+                label: item.label,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => onSelect(i),
-                  child: _NavButton(item: _items[i], active: i == index),
+                  onTap: () => onSelect(item.tab),
+                  child: _NavButton(item: item, active: item.tab == index),
                 ),
               ),
             ),
@@ -168,15 +210,21 @@ class _NavButton extends StatelessWidget {
             duration: const Duration(milliseconds: 200),
             child: Icon(
               active ? item.activeIcon : item.icon,
-              size: 21,
+              size: 20,
               color: color,
             ),
           ),
           const SizedBox(height: 5),
-          AnimatedDefaultTextStyle(
-            duration: const Duration(milliseconds: 200),
-            style: uStyle(9, weight: FontWeight.w700, color: color),
-            child: Text(item.label),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 200),
+                style: uStyle(8.5, weight: FontWeight.w700, color: color),
+                child: Text(item.label, maxLines: 1),
+              ),
+            ),
           ),
         ],
       ),

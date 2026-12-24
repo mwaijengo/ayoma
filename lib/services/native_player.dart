@@ -27,6 +27,12 @@ class PlayerSizeEvent extends PlayerEvent {
   double get aspectRatio => height == 0 ? 16 / 9 : width / height;
 }
 
+class PlayerMetadataEvent extends PlayerEvent {
+  const PlayerMetadataEvent(this.title);
+
+  final String title;
+}
+
 class PlayerErrorEvent extends PlayerEvent {
   const PlayerErrorEvent({required this.code, required this.drm, required this.detail, this.text, this.openUrl});
 
@@ -74,8 +80,18 @@ class NativePlayer implements StreamPlayer {
   static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// [playback] is the `playback` object from the server.
-  static Future<NativePlayer> open(Json playback, {required int maxHeight, required bool muted}) async {
-    final id = await _channel.invokeMethod<int>('create', {...playback, 'maxHeight': maxHeight, 'muted': muted});
+  static Future<NativePlayer> open(
+    Json playback, {
+    required int maxHeight,
+    required bool muted,
+    bool audioOnly = false,
+  }) async {
+    final id = await _channel.invokeMethod<int>('create', {
+      ...playback,
+      'maxHeight': maxHeight,
+      'muted': muted,
+      'audioOnly': audioOnly,
+    });
     return NativePlayer._(id!);
   }
 
@@ -104,6 +120,7 @@ class NativePlayer implements StreamPlayer {
   Future<void> retry() => _call('retry');
   @override
   Future<void> setMuted(bool muted) => _call('setMuted', {'muted': muted});
+  Future<void> setVolume(double volume) => _call('setVolume', {'volume': volume.clamp(0.0, 1.0)});
   @override
   Future<void> setMaxHeight(int maxHeight) => _call('setMaxHeight', {'maxHeight': maxHeight});
 
@@ -130,6 +147,9 @@ class NativePlayer implements StreamPlayer {
         );
       case 'size':
         return PlayerSizeEvent((raw['width'] as num).toInt(), (raw['height'] as num).toInt());
+      case 'metadata':
+        final title = '${raw['title'] ?? ''}'.trim();
+        return title.isEmpty ? null : PlayerMetadataEvent(title);
       case 'error':
         return PlayerErrorEvent(
           code: '${raw['code'] ?? ''}',

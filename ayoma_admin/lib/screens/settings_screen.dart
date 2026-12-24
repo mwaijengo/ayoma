@@ -30,6 +30,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _whatsapp = TextEditingController();
   bool _maintenance = false;
   bool _force = false;
+  bool _allChannelsFree = false;
+  bool _wallpaperMode = false;
   String? _savingSection;
 
   @override
@@ -74,6 +76,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _updateMsg.text = s.updateMessage;
       _updateUrl.text = s.updateUrl;
       _whatsapp.text = s.supportWhatsApp;
+      _allChannelsFree = s.allChannelsFree;
+      _wallpaperMode = s.wallpaperMode;
     });
   }
 
@@ -85,6 +89,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) _apply(s);
     }, success: success);
     if (mounted) setState(() => _savingSection = null);
+  }
+
+  Future<void> _saveAllChannelsFree(bool enabled) async {
+    final ok = await confirmDialog(
+      context,
+      title: enabled ? 'Make ALL channels free?' : 'Use per-channel free / paid setup?',
+      message: enabled
+          ? 'Every channel becomes free for all users right away, and payment screens/locks are hidden.'
+          : 'Channels return to your individual Free / Paid (MALIPO) setup, and paid channels require a package.',
+      confirmLabel: enabled ? 'Make all free' : 'Use admin setup',
+    );
+    if (!ok || !mounted) return;
+    await _save(
+      'channel_access',
+      {'allChannelsFree': enabled},
+      enabled ? 'All channels are now FREE' : 'Per-channel Free/Paid setup is active',
+    );
+  }
+
+  Future<void> _saveWallpaperMode(bool enabled) async {
+    final ok = await confirmDialog(
+      context,
+      title: enabled ? 'Switch app to Wallpapers-only?' : 'Switch app back to Real Channels?',
+      message: enabled
+          ? 'All channels, radio, schedules and payments are completely hidden. Users only see the unlimited HD Wallpapers app.'
+          : 'Users return to the real AyomaMax channels app with live TV, schedule and radio.',
+      confirmLabel: enabled ? 'Enable Wallpapers UI' : 'Enable Channels UI',
+    );
+    if (!ok || !mounted) return;
+    await _save(
+      'app_mode',
+      {'wallpaperMode': enabled},
+      enabled ? 'App switched to Wallpapers-only UI' : 'App switched to Real Channels UI',
+    );
   }
 
   Future<void> _saveMaintenance(bool enabled) async {
@@ -196,6 +234,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
               children: [
+                const SectionLabel('App switches'),
+                Panel(
+                  borderColor: _allChannelsFree ? AppColors.green : null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            _allChannelsFree ? LucideIcons.lockOpen : LucideIcons.crown,
+                            size: 16,
+                            color: _allChannelsFree ? AppColors.green : AppColors.amber,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Channel pricing mode',
+                              style: uStyle(12.5, weight: FontWeight.w800, color: AppColors.muted),
+                            ),
+                          ),
+                          Pill(
+                            _allChannelsFree ? 'ALL FREE' : 'ADMIN SETUP',
+                            color: _allChannelsFree ? AppColors.green : AppColors.amber,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      SwitchRow(
+                        title: _allChannelsFree ? 'All channels are FREE' : 'Per-channel setup (Free & Paid)',
+                        subtitle: _allChannelsFree
+                            ? 'Every channel is unlocked for everyone. Payment tabs and MALIPO badges are hidden.'
+                            : 'Uses each channel\'s own Paid (MALIPO) switch so you decide which channels are free or paid.',
+                        value: _allChannelsFree,
+                        onChanged: _savingSection != null ? null : _saveAllChannelsFree,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Panel(
+                  borderColor: _wallpaperMode ? AppColors.blue : null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            _wallpaperMode ? LucideIcons.image : LucideIcons.tv,
+                            size: 16,
+                            color: _wallpaperMode ? AppColors.blue : AppColors.green,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'User app interface',
+                              style: uStyle(12.5, weight: FontWeight.w800, color: AppColors.muted),
+                            ),
+                          ),
+                          Pill(
+                            _wallpaperMode ? 'WALLPAPERS ONLY' : 'REAL CHANNELS',
+                            color: _wallpaperMode ? AppColors.blue : AppColors.green,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      SwitchRow(
+                        title: _wallpaperMode ? 'Wallpapers-only UI is ON' : 'Real Channels UI is ON',
+                        subtitle: _wallpaperMode
+                            ? 'Real channels are hidden everywhere. Users only browse and watch unlimited HD wallpapers.'
+                            : 'Users see the full live TV channels, sports schedule, radio and streaming app.',
+                        value: _wallpaperMode,
+                        onChanged: _savingSection != null ? null : _saveWallpaperMode,
+                      ),
+                    ],
+                  ),
+                ),
                 const SectionLabel('Maintenance mode'),
                 Panel(
                   borderColor: _maintenance ? AppColors.amber : null,

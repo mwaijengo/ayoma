@@ -266,10 +266,21 @@ void main() {
     final server = FakeServer()..wallpaperMode = true;
     final state = await loadOnline(server);
     expect(state.wallpaperMode, isTrue);
-    await pumpApp(tester, state);
-    await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Ayoma Walls'), findsOneWidget);
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(AyomaApp(state: state));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Splash displays "Ayoma Wallpapers" (and never "AyomaTv") in wallpapers mode.
+    expect(find.text('Ayoma Wallpapers'), findsWidgets);
+    expect(find.text('AyomaTv'), findsNothing);
+
+    await tester.pump(SplashGate.duration);
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Ayoma Wallpapers'), findsOneWidget);
     expect(find.text('Explore'), findsOneWidget);
     expect(find.text('Collections'), findsOneWidget);
     expect(find.text('Favorites'), findsOneWidget);
@@ -286,8 +297,25 @@ void main() {
     server.wallpaperMode = false;
     await state.sync(force: true);
     await tester.pump();
-    expect(find.text('Ayoma Walls'), findsNothing);
+    expect(find.text('Ayoma Wallpapers'), findsNothing);
     expect(find.text('Chagua chaneli'), findsOneWidget);
+    state.dispose();
+  });
+
+  testWidgets('TV mode splash displays AyomaTv', (tester) async {
+    final server = FakeServer()..wallpaperMode = false;
+    final state = await loadOnline(server);
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(AyomaApp(state: state));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('AyomaTv'), findsOneWidget);
+    expect(find.text('Ayoma Wallpapers'), findsNothing);
+
+    await tester.pump(SplashGate.duration);
+    await tester.pump(const Duration(milliseconds: 500));
     state.dispose();
   });
 }

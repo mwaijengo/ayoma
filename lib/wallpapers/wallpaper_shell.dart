@@ -235,9 +235,9 @@ class _ExploreWallpapersTabState extends State<_ExploreWallpapersTab> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Ayoma Walls',
+                            'Ayoma Wallpapers',
                             style: uStyle(
-                              20,
+                              19,
                               weight: FontWeight.w800,
                               letterSpacing: -0.6,
                             ),
@@ -1016,7 +1016,7 @@ class _WallpaperSettingsTab extends StatelessWidget {
             children: [
               _WallSettingRow(
                 icon: LucideIcons.sparkles,
-                title: 'Ayoma Walls',
+                title: 'Ayoma Wallpapers',
                 subtitle: 'Version ${state.appVersion} • Unlimited 4K Wallpapers',
                 trailing: const SizedBox.shrink(),
               ),

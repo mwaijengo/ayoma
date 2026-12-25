@@ -28,6 +28,95 @@ enum VideoQuality {
   final int maxHeight;
 }
 
+/// Admin-published timed offer (either a price discount or free trial days).
+class AppOffer {
+  const AppOffer({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.subtitle,
+    required this.discountPercent,
+    required this.discountTzs,
+    required this.planId,
+    required this.freeDays,
+    required this.endsAt,
+    this.claimed = false,
+  });
+
+  static AppOffer? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final j = raw.cast<String, dynamic>();
+    if (j['enabled'] == false || j['active'] == false) return null;
+    final endsAt = DateTime.tryParse('${j['endsAt'] ?? ''}')?.toLocal();
+    if (endsAt == null) return null;
+    final type = '${j['type'] ?? 'discount'}' == 'free' ? 'free' : 'discount';
+    final discountPercent = (j['discountPercent'] as num?)?.toInt() ?? 0;
+    final discountTzs = (j['discountTzs'] as num?)?.toInt() ?? 0;
+    final freeDays = (j['freeDays'] as num?)?.toInt() ?? 0;
+    if (type == 'free' && freeDays < 1) return null;
+    if (type == 'discount' && discountPercent <= 0 && discountTzs <= 0) return null;
+    return AppOffer(
+      id: '${j['id'] ?? ''}',
+      type: type,
+      title: '${j['title'] ?? ''}'.trim(),
+      subtitle: '${j['subtitle'] ?? ''}'.trim(),
+      discountPercent: discountPercent,
+      discountTzs: discountTzs,
+      planId: '${j['planId'] ?? ''}'.trim(),
+      freeDays: freeDays,
+      endsAt: endsAt,
+      claimed: j['claimed'] == true,
+    );
+  }
+
+  final String id;
+  final String type;
+  final String title;
+  final String subtitle;
+  final int discountPercent;
+  final int discountTzs;
+  final String planId;
+  final int freeDays;
+  final DateTime endsAt;
+  final bool claimed;
+
+  bool get isFree => type == 'free';
+  bool get isDiscount => type == 'discount';
+
+  Duration get remaining {
+    final left = endsAt.difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  bool get isActive => remaining > Duration.zero && !(isFree && claimed);
+
+  String get displayTitle {
+    if (title.isNotEmpty) return title;
+    return isFree ? 'Pata siku $freeDays za bure!' : 'Lipia kifurushi kwa bei ya ofa';
+  }
+
+  String get displaySubtitle {
+    if (subtitle.isNotEmpty) return subtitle;
+    if (isFree) {
+      return 'Ofa maalum ya bure — dai siku $freeDays sasa ufungue chaneli zote!';
+    }
+    if (discountPercent > 0) {
+      return 'Punguzo la $discountPercent% kwa muda mfupi — wahi kabla ofa haijaisha!';
+    }
+    if (discountTzs > 0) {
+      return 'Punguzo la ${formatTzs(discountTzs)} — wahi kabla ofa haijaisha!';
+    }
+    return 'Bei ya ofa kwa muda mfupi tu — lipia sasa!';
+  }
+
+  String get badgeLabel {
+    if (isFree) return 'OFA YA BURE • SIKU $freeDays';
+    if (discountPercent > 0) return 'OFA -$discountPercent%';
+    if (discountTzs > 0) return 'OFA -${formatTzs(discountTzs)}';
+    return 'OFA MAALUM';
+  }
+}
+
 /// Switches the admin controls from the server's `config` block.
 class RemoteConfig {
   const RemoteConfig({
@@ -42,6 +131,7 @@ class RemoteConfig {
     this.refreshToken = 0,
     this.allChannelsFree = false,
     this.wallpaperMode = false,
+    this.offer,
   });
 
   factory RemoteConfig.fromJson(Json j) {
@@ -60,6 +150,7 @@ class RemoteConfig {
       refreshToken: (j['refreshToken'] as num?)?.toInt() ?? 0,
       allChannelsFree: j['allChannelsFree'] == true,
       wallpaperMode: j['wallpaperMode'] == true,
+      offer: AppOffer.fromJson(j['offer']),
     );
   }
 
@@ -74,6 +165,7 @@ class RemoteConfig {
   final int refreshToken;
   final bool allChannelsFree;
   final bool wallpaperMode;
+  final AppOffer? offer;
 }
 
 /// Compares dotted versions ("1.2.0" < "1.10.0"); missing parts count as 0.
@@ -102,6 +194,7 @@ class AppState extends ChangeNotifier {
       _startMuted = _prefs.getBool(_kStartMuted) ?? false,
       _autoLandscape = _prefs.getBool(_kAutoLandscape) ?? false,
       _autoHideControls = _prefs.getBool(_kAutoHideControls) ?? true,
+      _channelColumns = (_prefs.getInt(_kChannelColumns) == 2) ? 2 : 3,
       _blocked = _prefs.getBool(_kBlocked) ?? false,
       subscriberName = _prefs.getString(_kSubscriberName) {
     _prefs.setString(_kDeviceId, deviceId);
@@ -120,6 +213,7 @@ class AppState extends ChangeNotifier {
   static const _kStartMuted = 'ayoma.player.startMuted';
   static const _kAutoLandscape = 'ayoma.player.autoLandscape';
   static const _kAutoHideControls = 'ayoma.player.autoHideControls';
+  static const _kChannelColumns = 'ayoma.channelColumns';
   static const _kBlocked = 'ayoma.blocked';
   static const _kBootstrap = 'ayoma.bootstrap';
   static const _kRefreshToken = 'ayoma.refreshToken';
@@ -133,6 +227,56 @@ class AppState extends ChangeNotifier {
   /// Payments and paywalls are active only when channels are in per-channel
   /// admin setup mode (not all-free) and not in wallpapers-only mode.
   bool get paymentsEnabled => !_config.allChannelsFree && !_config.wallpaperMode;
+
+  /// Live admin-published offer visible to free users when payments are active.
+  AppOffer? get activeOffer {
+    if (!paymentsEnabled || isSubscribed) return null;
+    final offer = _config.offer;
+    if (offer == null || !offer.isActive) return null;
+    return offer;
+  }
+
+  /// Claims a live free-days offer for this free user.
+  Future<({bool ok, String message, int days})> claimFreeOffer() async {
+    final offer = activeOffer;
+    if (offer == null || !offer.isFree) {
+      return (ok: false, message: 'Ofa hii ya bure haipo tena.', days: 0);
+    }
+    final client = api;
+    if (client == null) {
+      await activate(
+        Plan(
+          id: 'offer_free',
+          name: offer.displayTitle,
+          days: offer.freeDays,
+          priceTzs: 0,
+          quality: 'HD Kamili',
+          description: 'Ofa ya bure',
+        ),
+        name: subscriberName ?? 'Mtumiaji',
+        phone: subscriberPhone ?? '',
+      );
+      return (
+        ok: true,
+        message: 'Hongera! Umepata siku ${offer.freeDays} za bure.',
+        days: offer.freeDays,
+      );
+    }
+    try {
+      final res = await client.claimOffer();
+      if (res['user'] is Map) {
+        applyServerUser((res['user'] as Map).cast<String, dynamic>());
+      }
+      final days = (res['days'] as num?)?.toInt() ?? offer.freeDays;
+      return (
+        ok: true,
+        message: 'Hongera! Umepata siku $days za bure. Chaneli zote zimefunguliwa!',
+        days: days,
+      );
+    } on ApiException catch (e) {
+      return (ok: false, message: e.message, days: 0);
+    }
+  }
 
   /// Loads saved state. Pass [api] to sync with the server; without it the
   /// app runs on the built-in catalog (tests, or no server configured).
@@ -176,6 +320,7 @@ class AppState extends ChangeNotifier {
   bool _startMuted;
   bool _autoLandscape;
   bool _autoHideControls;
+  int _channelColumns;
 
   Catalog get catalog => _catalog;
   RemoteConfig get config => _config;
@@ -199,6 +344,7 @@ class AppState extends ChangeNotifier {
   bool get startMuted => _startMuted;
   bool get autoLandscape => _autoLandscape;
   bool get autoHideControls => _autoHideControls;
+  int get channelColumns => _channelColumns;
 
   /// Quality shown in the UI; "auto" climbs from SD, or stays at 360p on data saver.
   VideoQuality get effectiveQuality => _quality == VideoQuality.auto
@@ -411,6 +557,13 @@ class AppState extends ChangeNotifier {
     _autoHideControls = value;
     notifyListeners();
     await _prefs.setBool(_kAutoHideControls, value);
+  }
+
+  Future<void> setChannelColumns(int value) async {
+    final normalized = value == 3 ? 3 : 2;
+    _channelColumns = normalized;
+    notifyListeners();
+    await _prefs.setInt(_kChannelColumns, normalized);
   }
 
   @override

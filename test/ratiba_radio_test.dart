@@ -1,11 +1,14 @@
 import 'dart:convert';
 
+import 'package:ayoma/data/catalog.dart';
 import 'package:ayoma/main.dart';
 import 'package:ayoma/screens/radio_screen.dart';
+import 'package:ayoma/screens/ratiba_screen.dart';
 import 'package:ayoma/screens/splash_screen.dart';
 import 'package:ayoma/services/radio_service.dart';
 import 'package:ayoma/services/ratiba_service.dart';
 import 'package:ayoma/state/app_state.dart';
+import 'package:ayoma/widgets/common.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
@@ -266,11 +269,12 @@ void main() {
     expect(find.text('JANA'), findsOneWidget);
     expect(find.text('KESHO'), findsOneWidget);
 
-    // Switch to Msimamo (Table) view inside Ratiba
+    // Switch to Msimamo (Table) view inside Ratiba — Tanzania PL is first!
     await tester.tap(find.text('Msimamo'));
     await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Tanzania PL'), findsOneWidget);
+    expect(find.text('CAF CL'), findsOneWidget);
     expect(find.text('Premier League'), findsOneWidget);
-    expect(find.text('La Liga'), findsOneWidget);
 
     // Switch to Matukio (Live Events) view inside Ratiba
     await tester.tap(find.text('Matukio'));
@@ -348,6 +352,309 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Hatua 4/4'), findsOneWidget);
 
+    state.dispose();
+  });
+
+  test('RatibaService parses LiveScore Tanzania, CAF, Europe & sorts Tanzania first', () {
+    final payload = jsonDecode('''
+    {
+      "Stages": [
+        {
+          "Ccd": "england",
+          "Cnm": "England",
+          "Scd": "premier-league",
+          "Snm": "Premier League",
+          "Events": [{
+            "Eid": "2001",
+            "Epr": 0,
+            "Eps": "NS",
+            "Esd": 20261226180000,
+            "T1": [{"ID": "10", "Nm": "Arsenal", "Abr": "ARS", "Img": "enet/ars.png"}],
+            "T2": [{"ID": "11", "Nm": "Chelsea", "Abr": "CHE", "Img": "enet/che.png"}]
+          }]
+        },
+        {
+          "Ccd": "caf",
+          "Cnm": "Africa",
+          "Scd": "champions-league",
+          "Snm": "CAF Champions League",
+          "Events": [{
+            "Eid": "2002",
+            "Epr": 1,
+            "Eps": "55'",
+            "Tr1": "1",
+            "Tr2": "0",
+            "Esd": 20261225190000,
+            "T1": [{"ID": "20", "Nm": "Simba SC", "Abr": "SIM", "Img": "enet/165086.png"}],
+            "T2": [{"ID": "21", "Nm": "Al Ahly", "Abr": "AHL", "Img": "enet/ahl.png"}]
+          }]
+        },
+        {
+          "Ccd": "tanzania",
+          "Cnm": "Tanzania",
+          "Scd": "premier-league",
+          "Snm": "Premier League",
+          "Events": [{
+            "Eid": "2003",
+            "Epr": 2,
+            "Eps": "FT",
+            "Tr1": "0",
+            "Tr2": "3",
+            "Esd": 20261225160000,
+            "T1": [{"ID": "100278", "Nm": "Singida Black Stars", "Abr": "SIN", "Img": "enet/1171766.png"}],
+            "T2": [{"ID": "267314", "Nm": "TRA United", "Abr": "TRA", "Img": "enet/1524586.png"}]
+          }]
+        }
+      ]
+    }
+    ''') as Map<String, dynamic>;
+
+    final matches = RatibaService.parseLiveScoreStagesJson(payload);
+    expect(matches, hasLength(3));
+
+    final groups = RatibaService.groupByLeague(matches);
+    expect(groups.map((g) => g.name).toList(), [
+      'NBC Premier League (Tanzania)',
+      'CAF Champions League',
+      'English Premier League',
+    ]);
+    expect(groups[0].matches.first.home.effectiveLogoUrl,
+        'https://lsm-static-prod.livescore.com/medium/enet/1171766.png');
+    expect(groups[1].matches.first.isLive, isTrue);
+    expect(groups[1].matches.first.liveBadgeText, "55'");
+  });
+
+  test('RatibaService parses LiveScore Tanzania standings table and incidents', () {
+    final tableJson = jsonDecode('''
+    {
+      "Stages": [{
+        "Snm": "Premier League",
+        "LeagueTable": {
+          "L": [{
+            "Tables": [{
+              "LTT": 1,
+              "team": [
+                {"rnk": 1, "Tid": "4546", "Tnm": "Young Africans", "pld": 13, "win": 11, "drw": 1, "lst": 1, "gd": 32, "pts": 34, "Img": "enet/165084.png"},
+                {"rnk": 2, "Tid": "4545", "Tnm": "Simba SC", "pld": 12, "win": 11, "drw": 1, "lst": 0, "gd": 18, "pts": 34, "Img": "enet/165086.png"}
+              ]
+            }]
+          }]
+        }
+      }]
+    }
+    ''') as Map<String, dynamic>;
+
+    final groups = RatibaService.parseLiveScoreLeagueTable(tableJson);
+    expect(groups, hasLength(1));
+    expect(groups.first.rows, hasLength(2));
+    expect(groups.first.rows.first.teamName, 'Young Africans');
+    expect(groups.first.rows.first.points, 34);
+    expect(groups.first.rows.first.goalDiff, '+32');
+
+    final match = FootballMatch(
+      id: '1861038',
+      leagueSlug: 'tanzania/premier-league',
+      leagueName: 'NBC Premier League (Tanzania)',
+      leagueLogo: '',
+      leaguePriority: 1,
+      startTime: DateTime.now(),
+      state: MatchState.live,
+      statusDetail: "64'",
+      displayClock: "64'",
+      home: const TeamInfo(id: '1', name: 'Singida', shortName: 'Singida', abbreviation: 'SIN', logoUrl: ''),
+      away: const TeamInfo(id: '2', name: 'TRA United', shortName: 'TRA United', abbreviation: 'TRA', logoUrl: ''),
+      source: MatchSource.livescore,
+      countryCode: 'tanzania',
+    );
+    final incJson = jsonDecode('''
+    {
+      "Incs": {
+        "1": [{"Min": 4, "Nm": 2, "Pn": "Ani Elijah", "IT": 36}],
+        "2": [{"Min": 85, "Nm": 1, "Pn": "Player X", "IT": 45}]
+      }
+    }
+    ''') as Map<String, dynamic>;
+    final events = RatibaService.parseLiveScoreIncidents(incJson, match);
+    expect(events, hasLength(2));
+    expect(events[0].kind, MatchEventKind.goal);
+    expect(events[0].playerName, 'Ani Elijah');
+    expect(events[0].minute, "4'");
+    expect(events[1].kind, MatchEventKind.redCard);
+  });
+
+  test('RatibaChannelMatcher ranks Tanzania & European sports channels appropriately', () {
+    const channels = [
+      Channel(id: 1, name: 'Cinema One', category: 'Filamu', image: '', premium: true),
+      Channel(id: 2, name: 'SuperSport Premier League', category: 'Mpira', image: '', premium: true),
+      Channel(id: 3, name: 'Azam Sports 1 HD', category: 'Mpira', image: '', premium: true),
+    ];
+    final tzMatch = FootballMatch(
+      id: '1',
+      leagueSlug: 'tanzania/premier-league',
+      leagueName: 'NBC Premier League (Tanzania)',
+      leagueLogo: '',
+      leaguePriority: 1,
+      startTime: DateTime.now(),
+      state: MatchState.live,
+      statusDetail: "40'",
+      displayClock: "40'",
+      home: const TeamInfo(id: '1', name: 'Simba SC', shortName: 'Simba', abbreviation: 'SIM', logoUrl: ''),
+      away: const TeamInfo(id: '2', name: 'Yanga SC', shortName: 'Yanga', abbreviation: 'YAN', logoUrl: ''),
+      countryCode: 'tanzania',
+    );
+    final eplMatch = FootballMatch(
+      id: '2',
+      leagueSlug: 'england/premier-league',
+      leagueName: 'English Premier League',
+      leagueLogo: '',
+      leaguePriority: 14,
+      startTime: DateTime.now(),
+      state: MatchState.live,
+      statusDetail: "40'",
+      displayClock: "40'",
+      home: const TeamInfo(id: '1', name: 'Arsenal', shortName: 'Arsenal', abbreviation: 'ARS', logoUrl: ''),
+      away: const TeamInfo(id: '2', name: 'Liverpool', shortName: 'Liverpool', abbreviation: 'LIV', logoUrl: ''),
+      countryCode: 'england',
+    );
+
+    final tzMatched = RatibaChannelMatcher.forMatch(tzMatch, channels);
+    expect(tzMatched.first.name, 'Azam Sports 1 HD');
+    expect(tzMatched.any((c) => c.name == 'Cinema One'), isFalse);
+
+    final eplMatched = RatibaChannelMatcher.forMatch(eplMatch, channels);
+    expect(eplMatched.first.name, 'SuperSport Premier League');
+  });
+
+  testWidgets('Ratiba Watch Live checks subscription via channels list', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final fakeClient = MockClient((req) async {
+      if (req.url.host.contains('livescore.com') && req.url.path.contains('/date/')) {
+        return http.Response(
+          jsonEncode({
+            'Stages': [
+              {
+                'Ccd': 'tanzania',
+                'Cnm': 'Tanzania',
+                'Scd': 'premier-league',
+                'Snm': 'Premier League',
+                'Events': [
+                  {
+                    'Eid': '777',
+                    'Epr': 1,
+                    'Eps': "62'",
+                    'Tr1': '2',
+                    'Tr2': '1',
+                    'Esd': 20261225160000,
+                    'T1': [
+                      {'ID': '1', 'Nm': 'Simba SC', 'Abr': 'SIM'}
+                    ],
+                    'T2': [
+                      {'ID': '2', 'Nm': 'Young Africans', 'Abr': 'YAN'}
+                    ],
+                  }
+                ],
+              }
+            ],
+          }),
+          200,
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    final service = RatibaService(client: fakeClient);
+    final state = await AppState.load();
+    Channel? selected;
+
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        child: MaterialApp(
+          home: Scaffold(
+            body: RatibaScreen(
+              service: service,
+              onPlayChannel: (c) => selected = c,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('NBC Premier League (Tanzania)'), findsWidgets);
+    expect(find.text('Simba SC'), findsWidgets);
+    // Built-in catalog has both Goal Arena (free) and Sport Max (premium) in Mpira category.
+    await tester.tap(find.text('Tazama').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Sport Max'), findsOneWidget);
+    expect(find.text('Goal Arena'), findsOneWidget);
+    // For free user, Sport Max shows "Lipia" lock while Goal Arena shows "Tazama".
+    expect(find.text('Lipia'), findsOneWidget);
+
+    await tester.tap(find.text('Sport Max'));
+    await tester.pump();
+    expect(selected?.name, 'Sport Max');
+    expect(state.canWatch(selected!), isFalse);
+
+    // Once subscribed, Sport Max is unlocked!
+    await state.activate(state.catalog.recommendedPlan, name: 'Test User', phone: '0712345678');
+    expect(state.canWatch(selected!), isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    state.dispose();
+  });
+
+  testWidgets('Settings defaults channel grid to 3 per row, switches to 2, saves and refreshes app', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final state = await AppState.load();
+    expect(state.channelColumns, 3);
+
+    await tester.pumpWidget(AyomaApp(state: state));
+    await _pumpPastSplash(tester);
+
+    // Home defaults to 3-per-row (compact ChannelCards)
+    expect(tester.widgetList<ChannelCard>(find.byType(ChannelCard)).every((c) => c.compact), isTrue);
+
+    // Open Settings tab
+    await _switchTab(tester, find.text('Settings'));
+    expect(find.text('Mpangilio wa chaneli'), findsOneWidget);
+    expect(find.text('2 kwa mstari'), findsOneWidget);
+    expect(find.text('3 kwa mstari'), findsOneWidget);
+    expect(find.text('Hifadhi na Sasisha App'), findsNothing);
+
+    // Select 2 per row -> Save & Refresh button appears
+    await tester.ensureVisible(find.text('2 kwa mstari'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2 kwa mstari'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hifadhi na Sasisha App'), findsOneWidget);
+
+    // Tap Save & Refresh -> saves preference and restarts app onto Home with 2-per-row
+    await tester.ensureVisible(find.text('Hifadhi na Sasisha App'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hifadhi na Sasisha App'));
+    await tester.pump();
+    await _pumpPastSplash(tester);
+
+    expect(state.channelColumns, 2);
+    expect(find.text('Chagua chaneli'), findsOneWidget);
+    expect(tester.widgetList<ChannelCard>(find.byType(ChannelCard)).every((c) => !c.compact), isTrue);
+
+    // Verify persisted in SharedPreferences
+    final reloaded = await AppState.load();
+    expect(reloaded.channelColumns, 2);
+
+    reloaded.dispose();
     state.dispose();
   });
 }

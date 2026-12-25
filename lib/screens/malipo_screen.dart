@@ -7,6 +7,7 @@ import '../data/catalog.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/offer_widgets.dart';
 
 class MalipoScreen extends StatelessWidget {
   const MalipoScreen({super.key, required this.onSelectPlan});
@@ -131,6 +132,8 @@ class MalipoScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 18),
+            if (state.activeOffer != null)
+              MalipoOfferStrip(offer: state.activeOffer!),
             _CurrentPlanCard(
               subscription: subscription,
               onExtend: () => onSelectPlan(
@@ -444,10 +447,10 @@ class _PlanGrid extends StatelessWidget {
           children: [
             Flexible(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 170, maxHeight: 150),
+                constraints: const BoxConstraints(maxWidth: 170, maxHeight: 168),
                 child: SizedBox(
                   width: 170,
-                  height: 150,
+                  height: 168,
                   child: _PlanCard(
                     plan: plans[i],
                     recommended: i == recommendedIndex,
@@ -460,10 +463,10 @@ class _PlanGrid extends StatelessWidget {
             const SizedBox(width: 10),
             Flexible(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 170, maxHeight: 150),
+                constraints: const BoxConstraints(maxWidth: 170, maxHeight: 168),
                 child: SizedBox(
                   width: 170,
-                  height: 150,
+                  height: 168,
                   child: hasRight
                       ? _PlanCard(
                           plan: plans[i + 1],
@@ -601,6 +604,21 @@ class _PlanCard extends StatelessWidget {
                   style: uStyle(13, weight: FontWeight.w800, letterSpacing: -0.2),
                 ),
                 const SizedBox(height: 2),
+                if (plan.hasOffer)
+                  Text(
+                    plan.originalPrice,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: uStyle(
+                      10,
+                      weight: FontWeight.w700,
+                      color: AppColors.muted,
+                    ).copyWith(
+                      decoration: TextDecoration.lineThrough,
+                      decorationColor: AppColors.muted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
@@ -609,7 +627,9 @@ class _PlanCard extends StatelessWidget {
                     style: uStyle(
                       17.5,
                       weight: FontWeight.w800,
-                      color: AppColors.green,
+                      color: plan.hasOffer
+                          ? const Color(0xFFFFC53D)
+                          : AppColors.green,
                       letterSpacing: -0.5,
                     ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                   ),
@@ -671,6 +691,33 @@ class _PlanCard extends StatelessWidget {
               ],
             ),
           ),
+          if (plan.hasOffer)
+            Positioned(
+              right: 10,
+              top: -8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFC53D),
+                  borderRadius: BorderRadius.circular(5),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFFFC53D).withValues(alpha: 0.35),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+                child: Text(
+                  plan.offerBadge.isNotEmpty ? 'OFA ${plan.offerBadge}' : 'OFA',
+                  style: uStyle(
+                    6.5,
+                    weight: FontWeight.w900,
+                    color: AppColors.ink,
+                    letterSpacing: 0.25,
+                  ),
+                ),
+              ),
+            ),
           if (recommended)
             Positioned(
               left: 10,

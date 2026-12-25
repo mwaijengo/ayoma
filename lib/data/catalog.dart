@@ -19,6 +19,8 @@ class Plan {
     required this.name,
     required this.days,
     required this.priceTzs,
+    this.originalPriceTzs,
+    this.offerBadge = '',
     required this.quality,
     required this.description,
     this.recommended = false,
@@ -29,6 +31,8 @@ class Plan {
     name: _str(j['name']),
     days: _int(j['days']),
     priceTzs: _int(j['priceTzs']),
+    originalPriceTzs: j['originalPriceTzs'] == null ? null : _int(j['originalPriceTzs']),
+    offerBadge: _str(j['offerBadge']),
     quality: _str(j['quality']),
     description: _str(j['description']),
     recommended: j['recommended'] == true,
@@ -38,11 +42,15 @@ class Plan {
   final String name;
   final int days;
   final int priceTzs;
+  final int? originalPriceTzs;
+  final String offerBadge;
   final String quality;
   final String description;
   final bool recommended;
 
+  bool get hasOffer => originalPriceTzs != null && originalPriceTzs! > priceTzs;
   String get price => formatTzs(priceTzs);
+  String get originalPrice => originalPriceTzs == null ? '' : formatTzs(originalPriceTzs!);
 }
 
 class Channel {

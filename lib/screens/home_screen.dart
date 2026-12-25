@@ -10,6 +10,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_restarter.dart';
 import '../widgets/common.dart';
+import '../widgets/offer_widgets.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
@@ -19,6 +20,7 @@ class HomeScreen extends StatelessWidget {
     required this.onPlay,
     required this.onSubscribe,
     required this.onGoToMalipo,
+    required this.onOpenPlanById,
     required this.onSeeAll,
   });
 
@@ -27,6 +29,7 @@ class HomeScreen extends StatelessWidget {
   final ValueChanged<Channel> onPlay;
   final VoidCallback onSubscribe;
   final VoidCallback onGoToMalipo;
+  final ValueChanged<String> onOpenPlanById;
   final VoidCallback onSeeAll;
 
   @override
@@ -49,7 +52,13 @@ class HomeScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _HeroCarousel(onPlay: onPlay),
-            if (state.paymentsEnabled)
+            if (state.paymentsEnabled && state.activeOffer != null)
+              HomeOfferBanner(
+                offer: state.activeOffer!,
+                onGoToMalipo: onGoToMalipo,
+                onOpenPlan: onOpenPlanById,
+              )
+            else if (state.paymentsEnabled)
               _UnlockChannelsButton(onTap: onGoToMalipo),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),

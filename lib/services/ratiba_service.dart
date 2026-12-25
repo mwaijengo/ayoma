@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 
 enum MatchState { live, upcoming, finished }
 
+enum MatchSource { espn, livescore }
+
 class LeagueSpec {
   const LeagueSpec(
     this.slug,
@@ -34,6 +36,7 @@ class TeamInfo {
     this.colorHex = '',
     this.record = '',
     this.form = '',
+    this.useEspnLogoFallback = true,
   });
 
   final String id;
@@ -44,10 +47,11 @@ class TeamInfo {
   final String colorHex;
   final String record;
   final String form;
+  final bool useEspnLogoFallback;
 
   String get effectiveLogoUrl {
     if (logoUrl.isNotEmpty && !logoUrl.contains('default-team-logo')) return logoUrl;
-    if (id.isNotEmpty && RegExp(r'^\d+$').hasMatch(id)) {
+    if (useEspnLogoFallback && id.isNotEmpty && RegExp(r'^\d+$').hasMatch(id)) {
       return 'https://a.espncdn.com/i/teamlogos/soccer/500/$id.png';
     }
     return '';
@@ -94,6 +98,8 @@ class FootballMatch {
     this.goals = const [],
     this.homeRedCards = 0,
     this.awayRedCards = 0,
+    this.source = MatchSource.espn,
+    this.countryCode = '',
   });
 
   final String id;
@@ -114,6 +120,8 @@ class FootballMatch {
   final List<MatchEventItem> goals;
   final int homeRedCards;
   final int awayRedCards;
+  final MatchSource source;
+  final String countryCode;
 
   bool get isLive => state == MatchState.live;
   bool get isFinished => state == MatchState.finished;
@@ -170,6 +178,7 @@ class StandingRow {
     this.colorHex = '',
     this.noteColorHex = '',
     this.noteDescription = '',
+    this.useEspnLogoFallback = true,
   });
 
   final int rank;
@@ -186,6 +195,7 @@ class StandingRow {
   final String colorHex;
   final String noteColorHex;
   final String noteDescription;
+  final bool useEspnLogoFallback;
 
   TeamInfo get asTeamInfo => TeamInfo(
     id: teamId,
@@ -194,6 +204,7 @@ class StandingRow {
     abbreviation: abbreviation.isNotEmpty ? abbreviation : RatibaService.initialsOf(teamName),
     logoUrl: teamLogo,
     colorHex: colorHex,
+    useEspnLogoFallback: useEspnLogoFallback,
   );
 }
 
@@ -264,124 +275,177 @@ class LeagueGroup {
 }
 
 /// Fetches real-time football fixtures, live scores, official team crests,
-/// match statistics, lineups, and standings from ESPN's public soccer endpoints.
+/// match statistics, lineups, and standings from LiveScore (worldwide coverage
+/// including Tanzania NBC Premier League, CAF & Europe) and ESPN.
 class RatibaService {
   RatibaService({http.Client? client}) : _http = client ?? http.Client();
 
   static final RatibaService instance = RatibaService();
 
+  static const _lsBase = 'https://prod-public-api.livescore.com/v1/api/app';
+  static const _lsImgBase = 'https://lsm-static-prod.livescore.com/medium/';
   static const _base = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
   static const _standingsBase = 'https://site.web.api.espn.com/apis/v2/sports/soccer';
   static const _timeout = Duration(seconds: 12);
   static const _cacheTtl = Duration(seconds: 25);
+  static const _headers = <String, String>{
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36',
+    'Accept': 'application/json',
+  };
 
+  /// Curated priority order: Tanzania FIRST, CAF SECOND, Europe THIRD, then Africa & World.
   static const List<LeagueSpec> priorityLeagues = [
+    LeagueSpec(
+      'tanzania/premier-league',
+      'NBC Premier League (Tanzania)',
+      1,
+      shortName: 'Tanzania PL',
+    ),
     LeagueSpec(
       'caf.champions',
       'CAF Champions League',
-      1,
+      5,
       shortName: 'CAF CL',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2391.png',
     ),
-    LeagueSpec('caf.confed', 'CAF Confederation Cup', 2, shortName: 'CAF CC'),
+    LeagueSpec('caf.confed', 'CAF Confederation Cup', 6, shortName: 'CAF CC'),
     LeagueSpec(
       'caf.nations',
       'Africa Cup of Nations',
-      3,
+      7,
       shortName: 'AFCON',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/76.png',
     ),
+    LeagueSpec('fifa.worldq.caf', 'CAF World Cup Qualifiers', 8, shortName: 'CAF WCQ'),
     LeagueSpec(
       'uefa.champions',
       'UEFA Champions League',
-      4,
+      13,
       shortName: 'UCL',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2.png',
     ),
     LeagueSpec(
-      'eng.1',
+      'england/premier-league',
       'English Premier League',
-      5,
+      14,
       shortName: 'Premier League',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
     ),
     LeagueSpec(
-      'esp.1',
+      'spain/laliga',
       'Spanish La Liga',
-      6,
+      15,
       shortName: 'La Liga',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/15.png',
     ),
     LeagueSpec(
-      'ita.1',
+      'italy/serie-a',
       'Italian Serie A',
-      7,
+      16,
       shortName: 'Serie A',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/12.png',
     ),
     LeagueSpec(
-      'ger.1',
+      'germany/bundesliga',
       'German Bundesliga',
-      8,
+      17,
       shortName: 'Bundesliga',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/10.png',
     ),
     LeagueSpec(
-      'fra.1',
+      'france/ligue-1',
       'French Ligue 1',
-      9,
+      18,
       shortName: 'Ligue 1',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
     ),
     LeagueSpec(
       'uefa.europa',
       'UEFA Europa League',
-      10,
+      19,
       shortName: 'Europa',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2310.png',
     ),
-    LeagueSpec('uefa.europa.conf', 'UEFA Conference League', 11, shortName: 'Conference'),
-    LeagueSpec('eng.fa', 'English FA Cup', 12, shortName: 'FA Cup', hasStandings: false),
-    LeagueSpec('eng.league_cup', 'Carabao Cup', 13, shortName: 'Carabao', hasStandings: false),
-    LeagueSpec('rsa.1', 'South African Premiership', 14, shortName: 'PSL'),
-    LeagueSpec('ken.1', 'Kenyan Premier League', 15, shortName: 'Kenya PL'),
-    LeagueSpec('uga.1', 'Ugandan Premier League', 16, shortName: 'Uganda PL'),
+    LeagueSpec('uefa.europa.conf', 'UEFA Conference League', 20, shortName: 'Conference'),
     LeagueSpec(
-      'ksa.1',
-      'Saudi Pro League',
-      17,
-      shortName: 'Saudi PL',
-      logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2488.png',
-    ),
-    LeagueSpec(
-      'eng.2',
+      'england/championship',
       'EFL Championship',
-      18,
+      26,
       shortName: 'Championship',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/24.png',
     ),
     LeagueSpec(
-      'ned.1',
+      'netherlands/eredivisie',
       'Dutch Eredivisie',
-      19,
+      27,
       shortName: 'Eredivisie',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/11.png',
     ),
     LeagueSpec(
-      'por.1',
+      'portugal/primeira-liga',
       'Portuguese Primeira Liga',
-      20,
+      28,
       shortName: 'Liga Portugal',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/14.png',
     ),
     LeagueSpec(
-      'tur.1',
+      'turkey/super-lig',
       'Turkish Super Lig',
-      21,
+      29,
       shortName: 'Super Lig',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/18.png',
     ),
-    LeagueSpec('fifa.worldq.caf', 'CAF World Cup Qualifiers', 22, shortName: 'CAF WCQ'),
+    LeagueSpec('kenya/premier-league', 'Kenyan Premier League', 33, shortName: 'Kenya PL'),
+    LeagueSpec('uganda/premier-league', 'Ugandan Premier League', 34, shortName: 'Uganda PL'),
+    LeagueSpec('south-africa/premier-soccer-league', 'South African PSL', 36, shortName: 'PSL'),
+    LeagueSpec(
+      'saudi-arabia/saudi-pro-league',
+      'Saudi Pro League',
+      46,
+      shortName: 'Saudi PL',
+      logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2488.png',
+    ),
+  ];
+
+  /// Supplementary ESPN slugs queried for CAF & UEFA tournaments in case a
+  /// continental competition is missing from the daily feed.
+  static const List<LeagueSpec> _espnFallbackLeagues = [
+    LeagueSpec(
+      'caf.champions',
+      'CAF Champions League',
+      5,
+      shortName: 'CAF CL',
+      logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2391.png',
+    ),
+    LeagueSpec('caf.confed', 'CAF Confederation Cup', 6, shortName: 'CAF CC'),
+    LeagueSpec(
+      'caf.nations',
+      'Africa Cup of Nations',
+      7,
+      shortName: 'AFCON',
+      logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/76.png',
+    ),
+    LeagueSpec(
+      'uefa.champions',
+      'UEFA Champions League',
+      13,
+      shortName: 'UCL',
+      logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2.png',
+    ),
+    LeagueSpec(
+      'eng.1',
+      'English Premier League',
+      14,
+      shortName: 'Premier League',
+      logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+    ),
+    LeagueSpec(
+      'esp.1',
+      'Spanish La Liga',
+      15,
+      shortName: 'La Liga',
+      logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/15.png',
+    ),
   ];
 
   static List<LeagueSpec> get standingsLeagues =>
@@ -394,6 +458,10 @@ class RatibaService {
     return null;
   }
 
+  /// Whether a league slug can load a standings table (LiveScore `country/stage` or ESPN `league.tier`).
+  static bool supportsStandings(String slug) =>
+      slug.isNotEmpty && slug != 'all' && (slug.contains('/') || slug.contains('.'));
+
   final http.Client _http;
   final Map<String, ({DateTime at, List<FootballMatch> matches})> _dayCache = {};
   final Map<String, ({DateTime at, List<StandingGroup> groups})> _standingsCache = {};
@@ -405,9 +473,12 @@ class RatibaService {
     return '$y$m$d';
   }
 
+  static int get _localTzHours => DateTime.now().timeZoneOffset.inHours.clamp(-12, 14);
+
   List<FootballMatch>? cachedForDate(DateTime date) => _dayCache[formatApiDate(date)]?.matches;
 
-  /// Fetches all fixtures and live scores for [date].
+  /// Fetches all fixtures and live scores for [date] across Tanzania, CAF,
+  /// Europe, Africa and worldwide leagues.
   Future<List<FootballMatch>> fetchMatchesForDate(
     DateTime date, {
     bool force = false,
@@ -418,25 +489,54 @@ class RatibaService {
       return cached.matches;
     }
 
-    final byId = <String, FootballMatch>{};
+    final now = DateTime.now();
+    final isToday = date.year == now.year && date.month == now.month && date.day == now.day;
+    final tz = _localTzHours;
 
-    // Fetch curated priority leagues + the global `all` scoreboard in parallel.
-    final futures = <Future<List<FootballMatch>>>[
-      for (final spec in priorityLeagues)
+    // 1. LiveScore daily scoreboard (all leagues including Tanzania, CAF & Europe)
+    //    + live scoreboard when viewing Today.
+    // 2. Supplementary ESPN CAF & top European leagues as resilient backup.
+    final lsDailyFuture = _fetchLiveScoreDate(key, tz).catchError((_) => const <FootballMatch>[]);
+    final lsLiveFuture = isToday
+        ? _fetchLiveScoreLive(tz).catchError((_) => const <FootballMatch>[])
+        : Future.value(const <FootballMatch>[]);
+    final espnFutures = <Future<List<FootballMatch>>>[
+      for (final spec in _espnFallbackLeagues)
         _fetchLeagueScoreboard(spec, key).catchError((_) => const <FootballMatch>[]),
       _fetchGlobalScoreboard(key).catchError((_) => const <FootballMatch>[]),
     ];
 
-    final results = await Future.wait(futures);
-    for (var i = 0; i < results.length; i++) {
-      final isGlobal = i == results.length - 1;
-      for (final match in results[i]) {
-        if (!isGlobal) {
-          byId[match.id] = match;
-        } else {
-          byId.putIfAbsent(match.id, () => match);
-        }
-      }
+    final allResults = await Future.wait([
+      lsDailyFuture,
+      lsLiveFuture,
+      ...espnFutures,
+    ]);
+
+    final lsDaily = allResults[0];
+    final lsLive = allResults[1];
+    final espnMatches = <FootballMatch>[
+      for (var i = 2; i < allResults.length; i++) ...allResults[i],
+    ];
+
+    final byId = <String, FootballMatch>{};
+    final seenFingerprints = <String>{};
+
+    // Start with LiveScore daily fixtures.
+    for (final m in lsDaily) {
+      byId[m.id] = m;
+      seenFingerprints.add(_matchFingerprint(m));
+    }
+    // Overlay LiveScore live matches so active scores/clocks are always newest.
+    for (final m in lsLive) {
+      byId[m.id] = m;
+      seenFingerprints.add(_matchFingerprint(m));
+    }
+    // Merge supplementary ESPN matches only if not already present from LiveScore.
+    for (final m in espnMatches) {
+      final fp = _matchFingerprint(m);
+      if (byId.containsKey(m.id) || seenFingerprints.contains(fp)) continue;
+      byId[m.id] = m;
+      seenFingerprints.add(fp);
     }
 
     final list = byId.values.toList()..sort(_compareMatches);
@@ -446,9 +546,361 @@ class RatibaService {
     return list;
   }
 
+  static String _matchFingerprint(FootballMatch m) {
+    String norm(String s) => s
+        .toLowerCase()
+        .replaceAll(RegExp(r'\b(fc|sc|cf|ac|afc|club|united|utd|city|sporting)\b'), '')
+        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final h = norm(m.home.name);
+    final a = norm(m.away.name);
+    final hShort = h.length > 6 ? h.substring(0, 6) : h;
+    final aShort = a.length > 6 ? a.substring(0, 6) : a;
+    return '$hShort:$aShort';
+  }
+
+  Future<List<FootballMatch>> _fetchLiveScoreDate(String dateKey, int tz) async {
+    final url = Uri.parse('$_lsBase/date/soccer/$dateKey/$tz?MD=1');
+    final res = await _http.get(url, headers: _headers).timeout(_timeout);
+    if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+    final json = jsonDecode(res.body);
+    if (json is! Map<String, dynamic>) return const [];
+    return parseLiveScoreStagesJson(json);
+  }
+
+  Future<List<FootballMatch>> _fetchLiveScoreLive(int tz) async {
+    final url = Uri.parse('$_lsBase/live/soccer/$tz?MD=1');
+    final res = await _http.get(url, headers: _headers).timeout(_timeout);
+    if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+    final json = jsonDecode(res.body);
+    if (json is! Map<String, dynamic>) return const [];
+    return parseLiveScoreStagesJson(json);
+  }
+
+  /// Parses LiveScore `/date/soccer/...` or `/live/soccer/...` JSON payloads
+  /// with Tanzania prioritized first, CAF second, and European leagues third.
+  static List<FootballMatch> parseLiveScoreStagesJson(Map<String, dynamic> json) {
+    final stages = (json['Stages'] as List?) ?? const [];
+    final out = <FootballMatch>[];
+
+    for (final rawStage in stages) {
+      if (rawStage is! Map) continue;
+      final stage = rawStage.cast<String, dynamic>();
+      final ccd = '${stage['Ccd'] ?? ''}'.trim().toLowerCase();
+      final scd = '${stage['Scd'] ?? ''}'.trim().toLowerCase();
+      final cnm = '${stage['Cnm'] ?? ''}'.trim();
+      final snm = '${stage['Snm'] ?? ''}'.trim();
+      final slug = (ccd.isNotEmpty && scd.isNotEmpty)
+          ? '$ccd/$scd'
+          : (scd.isNotEmpty ? scd : ccd);
+      final meta = _classifyLiveScoreLeague(
+        ccd: ccd,
+        scd: scd,
+        cnm: cnm,
+        snm: snm,
+        slug: slug,
+      );
+
+      final events = (stage['Events'] as List?) ?? const [];
+      for (final rawEv in events) {
+        if (rawEv is! Map) continue;
+        final ev = rawEv.cast<String, dynamic>();
+        final eid = '${ev['Eid'] ?? ''}'.trim();
+        if (eid.isEmpty) continue;
+
+        final t1List = (ev['T1'] as List?) ?? const [];
+        final t2List = (ev['T2'] as List?) ?? const [];
+        if (t1List.isEmpty || t2List.isEmpty) continue;
+        final home = _parseLiveScoreTeam((t1List.first as Map).cast<String, dynamic>());
+        final away = _parseLiveScoreTeam((t2List.first as Map).cast<String, dynamic>());
+
+        final epr = (ev['Epr'] as num?)?.toInt() ?? 0;
+        final eps = '${ev['Eps'] ?? ''}'.trim();
+        final state = _liveScoreMatchState(epr, eps);
+        final startTime = _parseLiveScoreDate(ev['Esd']);
+
+        final homeScore = state == MatchState.upcoming ? null : int.tryParse('${ev['Tr1'] ?? ''}');
+        final awayScore = state == MatchState.upcoming ? null : int.tryParse('${ev['Tr2'] ?? ''}');
+
+        var homeReds = 0;
+        var awayReds = 0;
+        final incF = ev['Inc-f'];
+        if (incF is Map) {
+          for (final item in (incF['1'] as List? ?? const [])) {
+            if (item is Map && (item['IT'] == 44 || item['IT'] == 45)) {
+              homeReds += (item['Nm'] as num?)?.toInt() ?? 1;
+            }
+          }
+          for (final item in (incF['2'] as List? ?? const [])) {
+            if (item is Map && (item['IT'] == 44 || item['IT'] == 45)) {
+              awayReds += (item['Nm'] as num?)?.toInt() ?? 1;
+            }
+          }
+        }
+
+        out.add(
+          FootballMatch(
+            id: eid,
+            leagueSlug: slug.isNotEmpty ? slug : meta.name,
+            leagueName: meta.name,
+            leagueLogo: meta.logoUrl,
+            leaguePriority: meta.priority,
+            startTime: startTime,
+            state: state,
+            statusDetail: eps.isNotEmpty
+                ? eps
+                : (state == MatchState.finished
+                      ? 'FT'
+                      : state == MatchState.live
+                      ? 'LIVE'
+                      : ''),
+            displayClock: state == MatchState.live ? eps : '',
+            home: home,
+            away: away,
+            homeScore: homeScore,
+            awayScore: awayScore,
+            homeRedCards: homeReds,
+            awayRedCards: awayReds,
+            source: MatchSource.livescore,
+            countryCode: ccd,
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
+  static MatchState _liveScoreMatchState(int epr, String eps) {
+    final upper = eps.toUpperCase();
+    if (epr == 1) return MatchState.live;
+    if (epr == 2) return MatchState.finished;
+    if (upper == 'FT' || upper == 'AET' || upper == 'AP') return MatchState.finished;
+    if (upper == 'HT' || upper.contains("'") || upper == 'ET' || upper == 'PEN') {
+      return MatchState.live;
+    }
+    return MatchState.upcoming;
+  }
+
+  static DateTime _parseLiveScoreDate(Object? raw) {
+    final s = '${raw ?? ''}'.replaceAll(RegExp(r'\D'), '');
+    if (s.length >= 12) {
+      final y = int.tryParse(s.substring(0, 4));
+      final mo = int.tryParse(s.substring(4, 6));
+      final d = int.tryParse(s.substring(6, 8));
+      final h = int.tryParse(s.substring(8, 10));
+      final mi = int.tryParse(s.substring(10, 12));
+      if (y != null && mo != null && d != null && h != null && mi != null) {
+        return DateTime(y, mo, d, h, mi);
+      }
+    }
+    return DateTime.now();
+  }
+
+  static TeamInfo _parseLiveScoreTeam(Map<String, dynamic> t) {
+    final id = '${t['ID'] ?? ''}'.trim();
+    final name = '${t['Nm'] ?? ''}'.trim();
+    final abbr = '${t['Abr'] ?? ''}'.trim();
+    final img = '${t['Img'] ?? ''}'.trim();
+    final logoUrl = img.isNotEmpty
+        ? (img.startsWith('http') ? img : '$_lsImgBase$img')
+        : '';
+    return TeamInfo(
+      id: id,
+      name: name,
+      shortName: name,
+      abbreviation: abbr.isNotEmpty ? abbr : _initials(name),
+      logoUrl: logoUrl,
+      useEspnLogoFallback: false,
+    );
+  }
+
+  static ({String name, String logoUrl, int priority}) _classifyLiveScoreLeague({
+    required String ccd,
+    required String scd,
+    required String cnm,
+    required String snm,
+    required String slug,
+  }) {
+    final combined = '$ccd $scd $cnm $snm'.toLowerCase();
+
+    // 1. TANZANIA FIRST (priority 1..4)
+    if (ccd == 'tanzania' || cnm.toLowerCase() == 'tanzania') {
+      if (scd.contains('premier') || snm.toLowerCase().contains('premier')) {
+        return (name: 'NBC Premier League (Tanzania)', logoUrl: '', priority: 1);
+      }
+      return (
+        name: snm.isNotEmpty ? 'Tanzania • $snm' : 'Tanzania Football',
+        logoUrl: '',
+        priority: 2,
+      );
+    }
+
+    // 2. CAF COMPETITIONS SECOND (priority 5..12)
+    if (combined.contains('caf') ||
+        combined.contains('africa cup') ||
+        combined.contains('afcon') ||
+        ccd == 'africa') {
+      if (combined.contains('champions')) {
+        return (
+          name: 'CAF Champions League',
+          logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2391.png',
+          priority: 5,
+        );
+      }
+      if (combined.contains('confederation')) {
+        return (name: 'CAF Confederation Cup', logoUrl: '', priority: 6);
+      }
+      if (combined.contains('nations') || combined.contains('afcon')) {
+        return (
+          name: 'Africa Cup of Nations',
+          logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/76.png',
+          priority: 7,
+        );
+      }
+      return (
+        name: snm.isNotEmpty && cnm.isNotEmpty && !snm.toLowerCase().contains(cnm.toLowerCase())
+            ? '$cnm • $snm'
+            : (snm.isNotEmpty ? snm : cnm),
+        logoUrl: '',
+        priority: 9,
+      );
+    }
+
+    // 3. TOP EUROPEAN LEAGUES & UEFA COMPETITIONS THIRD (priority 13..32)
+    if (ccd == 'champions-league' || combined.contains('uefa champions')) {
+      return (
+        name: 'UEFA Champions League',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2.png',
+        priority: 13,
+      );
+    }
+    if (ccd == 'england' && scd == 'premier-league') {
+      return (
+        name: 'English Premier League',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+        priority: 14,
+      );
+    }
+    if (ccd == 'spain' && (scd == 'laliga' || scd == 'primera-division')) {
+      return (
+        name: 'Spanish La Liga',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/15.png',
+        priority: 15,
+      );
+    }
+    if (ccd == 'italy' && scd == 'serie-a') {
+      return (
+        name: 'Italian Serie A',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/12.png',
+        priority: 16,
+      );
+    }
+    if (ccd == 'germany' && scd == 'bundesliga') {
+      return (
+        name: 'German Bundesliga',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/10.png',
+        priority: 17,
+      );
+    }
+    if (ccd == 'france' && scd == 'ligue-1') {
+      return (
+        name: 'French Ligue 1',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
+        priority: 18,
+      );
+    }
+    if (ccd == 'europa-league' || combined.contains('europa league')) {
+      return (
+        name: 'UEFA Europa League',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2310.png',
+        priority: 19,
+      );
+    }
+    if (ccd == 'europa-conference-league' || combined.contains('conference league')) {
+      return (name: 'UEFA Conference League', logoUrl: '', priority: 20);
+    }
+    if (ccd == 'england' && scd.contains('fa-cup')) {
+      return (name: 'English FA Cup', logoUrl: '', priority: 21);
+    }
+    if (ccd == 'england' && (scd.contains('efl-cup') || scd.contains('carabao'))) {
+      return (name: 'Carabao Cup', logoUrl: '', priority: 22);
+    }
+    if (ccd == 'england' && scd == 'championship') {
+      return (
+        name: 'EFL Championship',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/24.png',
+        priority: 26,
+      );
+    }
+    if (ccd == 'netherlands' && scd == 'eredivisie') {
+      return (
+        name: 'Dutch Eredivisie',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/11.png',
+        priority: 27,
+      );
+    }
+    if (ccd == 'portugal' && scd.contains('primeira')) {
+      return (
+        name: 'Portuguese Primeira Liga',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/14.png',
+        priority: 28,
+      );
+    }
+    if (ccd == 'turkey' && scd.contains('super-lig')) {
+      return (
+        name: 'Turkish Super Lig',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/18.png',
+        priority: 29,
+      );
+    }
+    if (ccd == 'belgium' || ccd == 'scotland' || ccd == 'england' || ccd == 'spain' || ccd == 'italy' || ccd == 'germany' || ccd == 'france') {
+      return (
+        name: cnm.isNotEmpty && snm.isNotEmpty ? '$cnm • $snm' : (snm.isNotEmpty ? snm : cnm),
+        logoUrl: '',
+        priority: 31,
+      );
+    }
+
+    // 4. EAST AFRICA & MAJOR AFRICAN LEAGUES (priority 33..44)
+    const africanPriorities = <String, int>{
+      'kenya': 33,
+      'uganda': 34,
+      'rwanda': 35,
+      'south-africa': 36,
+      'egypt': 37,
+      'morocco': 38,
+      'algeria': 39,
+      'tunisia': 40,
+      'ghana': 41,
+      'nigeria': 42,
+      'zambia': 43,
+      'libya': 44,
+    };
+    if (africanPriorities.containsKey(ccd)) {
+      return (
+        name: cnm.isNotEmpty && snm.isNotEmpty ? '$cnm • $snm' : (snm.isNotEmpty ? snm : cnm),
+        logoUrl: '',
+        priority: africanPriorities[ccd]!,
+      );
+    }
+
+    // 5. WORLD LEAGUES (Saudi, MLS, South America, Asia, etc.)
+    if (ccd == 'saudi-arabia') {
+      return (
+        name: 'Saudi Pro League',
+        logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/2488.png',
+        priority: 46,
+      );
+    }
+
+    final displayName = cnm.isNotEmpty && snm.isNotEmpty
+        ? (snm.toLowerCase().contains(cnm.toLowerCase()) ? snm : '$cnm • $snm')
+        : (snm.isNotEmpty ? snm : (cnm.isNotEmpty ? cnm : slug));
+    return (name: displayName, logoUrl: '', priority: 55);
+  }
+
   Future<List<FootballMatch>> _fetchLeagueScoreboard(LeagueSpec spec, String dateKey) async {
     final url = Uri.parse('$_base/${spec.slug}/scoreboard?dates=$dateKey&limit=100');
-    final res = await _http.get(url).timeout(_timeout);
+    final res = await _http.get(url, headers: _headers).timeout(_timeout);
     if (res.statusCode < 200 || res.statusCode >= 300) return const [];
     final json = jsonDecode(res.body);
     if (json is! Map<String, dynamic>) return const [];
@@ -457,7 +909,7 @@ class RatibaService {
 
   Future<List<FootballMatch>> _fetchGlobalScoreboard(String dateKey) async {
     final url = Uri.parse('$_base/all/scoreboard?dates=$dateKey&limit=200');
-    final res = await _http.get(url).timeout(_timeout);
+    final res = await _http.get(url, headers: _headers).timeout(_timeout);
     if (res.statusCode < 200 || res.statusCode >= 300) return const [];
     final json = jsonDecode(res.body);
     if (json is! Map<String, dynamic>) return const [];
@@ -718,9 +1170,16 @@ class RatibaService {
     ];
 
     groups.sort((a, b) {
-      final aLive = a.liveCount > 0 ? 0 : 1;
-      final bLive = b.liveCount > 0 ? 0 : 1;
-      if (aLive != bLive) return aLive.compareTo(bLive);
+      int bucket(LeagueGroup g) {
+        if (g.priority <= 4) return 0; // Tanzania always first
+        if (g.priority <= 12) return 1; // CAF always second
+        if (g.liveCount > 0) return 2; // Currently live leagues next
+        return 3; // Europe, Africa, World by priority
+      }
+
+      final ab = bucket(a);
+      final bb = bucket(b);
+      if (ab != bb) return ab.compareTo(bb);
       if (a.priority != b.priority) return a.priority.compareTo(b.priority);
       return a.name.compareTo(b.name);
     });
@@ -729,15 +1188,222 @@ class RatibaService {
 
   /// Fetches full match detail (timeline, statistics, lineups, standings).
   Future<MatchDetail> fetchMatchDetail(FootballMatch match) async {
+    if (match.source == MatchSource.livescore) {
+      return _fetchLiveScoreMatchDetail(match);
+    }
     final slug = match.leagueSlug.isEmpty ? 'all' : match.leagueSlug;
     final url = Uri.parse('$_base/$slug/summary?event=${match.id}');
-    final res = await _http.get(url).timeout(_timeout);
+    final res = await _http.get(url, headers: _headers).timeout(_timeout);
     if (res.statusCode < 200 || res.statusCode >= 300) {
       return const MatchDetail();
     }
     final raw = jsonDecode(res.body);
     if (raw is! Map<String, dynamic>) return const MatchDetail();
     return _parseMatchDetail(raw, match);
+  }
+
+  Future<MatchDetail> _fetchLiveScoreMatchDetail(FootballMatch match) async {
+    Future<Map<String, dynamic>> getJson(String path) async {
+      try {
+        final res = await _http.get(Uri.parse('$_lsBase$path'), headers: _headers).timeout(_timeout);
+        if (res.statusCode < 200 || res.statusCode >= 300) return const {};
+        final decoded = jsonDecode(res.body);
+        return decoded is Map<String, dynamic> ? decoded : const {};
+      } catch (_) {
+        return const {};
+      }
+    }
+
+    final parts = await Future.wait([
+      getJson('/incidents/soccer/${match.id}'),
+      getJson('/statistics/soccer/${match.id}'),
+      getJson('/lineups/soccer/${match.id}'),
+    ]);
+
+    final events = parseLiveScoreIncidents(parts[0], match);
+    final stats = parseLiveScoreStats(parts[1]);
+    final lineups = parseLiveScoreLineups(parts[2]);
+
+    return MatchDetail(
+      events: events,
+      stats: stats,
+      homeStarters: lineups.homeStarters,
+      homeSubs: lineups.homeSubs,
+      awayStarters: lineups.awayStarters,
+      awaySubs: lineups.awaySubs,
+      venue: match.venue,
+    );
+  }
+
+  static List<MatchEventItem> parseLiveScoreIncidents(
+    Map<String, dynamic> j,
+    FootballMatch match,
+  ) {
+    final incs = j['Incs'];
+    if (incs is! Map) return const [];
+    final out = <MatchEventItem>[];
+
+    void addItem(Map<String, dynamic> e) {
+      final nested = e['Incs'];
+      if (nested is List && nested.isNotEmpty) {
+        Map<String, dynamic>? primary;
+        String assist = '';
+        for (final sub in nested) {
+          if (sub is! Map) continue;
+          final sm = sub.cast<String, dynamic>();
+          final it = (sm['IT'] as num?)?.toInt() ?? 0;
+          if (it == 63) {
+            assist = '${sm['Pn'] ?? sm['Snm'] ?? ''}'.trim();
+          } else {
+            primary ??= sm;
+          }
+        }
+        if (primary != null) {
+          _appendLiveScoreIncident(out, primary, match, assistName: assist);
+          return;
+        }
+      }
+      _appendLiveScoreIncident(out, e, match);
+    }
+
+    for (final halfKey in const ['1', '2', '3', '4']) {
+      final list = incs[halfKey];
+      if (list is! List) continue;
+      for (final raw in list) {
+        if (raw is Map) addItem(raw.cast<String, dynamic>());
+      }
+    }
+    return out;
+  }
+
+  static void _appendLiveScoreIncident(
+    List<MatchEventItem> out,
+    Map<String, dynamic> e,
+    FootballMatch match, {
+    String assistName = '',
+  }) {
+    final it = (e['IT'] as num?)?.toInt() ?? 0;
+    final nm = (e['Nm'] as num?)?.toInt() ?? 0;
+    final teamId = nm == 1 ? match.home.id : (nm == 2 ? match.away.id : '');
+    final min = (e['Min'] as num?)?.toInt();
+    final minEx = (e['MinEx'] as num?)?.toInt();
+    final minute = min == null
+        ? ''
+        : (minEx != null && minEx > 0 ? "$min+$minEx'" : "$min'");
+    final player = '${e['Pn'] ?? e['Snm'] ?? ''}'.trim();
+
+    final MatchEventKind kind;
+    switch (it) {
+      case 36:
+        kind = MatchEventKind.goal;
+      case 37:
+        kind = MatchEventKind.penalty;
+      case 39:
+        kind = MatchEventKind.ownGoal;
+      case 43:
+        kind = MatchEventKind.yellowCard;
+      case 44 || 45:
+        kind = MatchEventKind.redCard;
+      case 55 || 56 || 57 || 58:
+        kind = MatchEventKind.sub;
+      default:
+        return;
+    }
+
+    out.add(
+      MatchEventItem(
+        minute: minute,
+        kind: kind,
+        playerName: player.isNotEmpty
+            ? player
+            : (kind == MatchEventKind.redCard ? 'Kadi Nyekundu' : 'Goli'),
+        assistName: assistName,
+        teamId: teamId,
+      ),
+    );
+  }
+
+  static List<MatchStat> parseLiveScoreStats(Map<String, dynamic> j) {
+    final rawStats = (j['Stat'] as List?) ?? const [];
+    if (rawStats.length < 2) return const [];
+    Map<String, dynamic>? home;
+    Map<String, dynamic>? away;
+    for (final s in rawStats) {
+      if (s is! Map) continue;
+      final sm = s.cast<String, dynamic>();
+      if ((sm['Tnb'] as num?)?.toInt() == 1) home = sm;
+      if ((sm['Tnb'] as num?)?.toInt() == 2) away = sm;
+    }
+    if (home == null || away == null) return const [];
+
+    const fields = <(String, String, String)>[
+      ('Pss', 'Umiliki wa Mpira', '%'),
+      ('Shon', 'Mashuti Lengwa', ''),
+      ('Shof', 'Mashuti Nje', ''),
+      ('Shbl', 'Mashuti Yaliyozuiwa', ''),
+      ('Cos', 'Kona', ''),
+      ('Fls', 'Faulo', ''),
+      ('Ofs', 'Ofaidi', ''),
+      ('Gks', 'Kuokoa Kipa', ''),
+      ('Ycs', 'Kadi za Njano', ''),
+      ('Rcs', 'Kadi Nyekundu', ''),
+      ('Xg', 'Expected Goals (xG)', ''),
+    ];
+    final out = <MatchStat>[];
+    for (final (key, label, suffix) in fields) {
+      if (!home.containsKey(key) && !away.containsKey(key)) continue;
+      final hv = '${home[key] ?? 0}';
+      final av = '${away[key] ?? 0}';
+      if (hv == '0' && av == '0' && key == 'Xg') continue;
+      out.add(MatchStat(label: label, homeValue: '$hv$suffix', awayValue: '$av$suffix'));
+    }
+    return out;
+  }
+
+  static ({
+    List<LineupPlayer> homeStarters,
+    List<LineupPlayer> homeSubs,
+    List<LineupPlayer> awayStarters,
+    List<LineupPlayer> awaySubs,
+  }) parseLiveScoreLineups(Map<String, dynamic> j) {
+    final homeStarters = <LineupPlayer>[];
+    final homeSubs = <LineupPlayer>[];
+    final awayStarters = <LineupPlayer>[];
+    final awaySubs = <LineupPlayer>[];
+    final lu = (j['Lu'] as List?) ?? const [];
+    for (final raw in lu) {
+      if (raw is! Map) continue;
+      final team = raw.cast<String, dynamic>();
+      final isHome = (team['Tnb'] as num?)?.toInt() == 1;
+      final players = (team['Ps'] as List?) ?? const [];
+      for (final pRaw in players) {
+        if (pRaw is! Map) continue;
+        final p = pRaw.cast<String, dynamic>();
+        final fn = '${p['Fn'] ?? ''}'.trim();
+        final ln = '${p['Ln'] ?? ''}'.trim();
+        final name = '$fn $ln'.trim();
+        if (name.isEmpty) continue;
+        final pon = '${p['Pon'] ?? ''}'.trim();
+        final starter = pon.toLowerCase() != 'substitute' && p['Fp'] != null;
+        final player = LineupPlayer(
+          name: name,
+          jersey: '${p['Snu'] ?? ''}'.trim(),
+          position: pon.length > 3 ? pon.substring(0, 3).toUpperCase() : pon.toUpperCase(),
+          starter: starter,
+        );
+        if (isHome) {
+          (starter ? homeStarters : homeSubs).add(player);
+        } else {
+          (starter ? awayStarters : awaySubs).add(player);
+        }
+      }
+    }
+    return (
+      homeStarters: homeStarters,
+      homeSubs: homeSubs,
+      awayStarters: awayStarters,
+      awaySubs: awaySubs,
+    );
   }
 
   MatchDetail _parseMatchDetail(Map<String, dynamic> j, FootballMatch match) {
@@ -913,8 +1579,8 @@ class RatibaService {
 
   List<StandingGroup>? cachedStandingGroups(String slug) => _standingsCache[slug]?.groups;
 
-  /// Fetches full standings groups (supports both single-table leagues and
-  /// multi-group competitions like CAF Champions League / AFCON).
+  /// Fetches full standings groups (supports LiveScore `country/stage` leagues
+  /// like Tanzania NBC Premier League as well as ESPN competitions like CAF CL / AFCON).
   Future<List<StandingGroup>> fetchLeagueStandingGroups(
     String slug, {
     bool force = false,
@@ -927,11 +1593,28 @@ class RatibaService {
       return cached.groups;
     }
     try {
-      final res = await _http.get(Uri.parse('$_standingsBase/$slug/standings')).timeout(_timeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
-      final raw = jsonDecode(res.body);
-      if (raw is! Map<String, dynamic>) return const [];
-      final groups = parseStandingGroups(raw['children'] as List?);
+      List<StandingGroup> groups = const [];
+      if (slug.contains('/')) {
+        final res = await _http
+            .get(Uri.parse('$_lsBase/stage/soccer/$slug/$_localTzHours'), headers: _headers)
+            .timeout(_timeout);
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final raw = jsonDecode(res.body);
+          if (raw is Map<String, dynamic>) {
+            groups = parseLiveScoreLeagueTable(raw);
+          }
+        }
+      } else {
+        final res = await _http
+            .get(Uri.parse('$_standingsBase/$slug/standings'), headers: _headers)
+            .timeout(_timeout);
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final raw = jsonDecode(res.body);
+          if (raw is Map<String, dynamic>) {
+            groups = parseStandingGroups(raw['children'] as List?);
+          }
+        }
+      }
       if (groups.isNotEmpty) {
         _standingsCache[slug] = (at: DateTime.now(), groups: groups);
       }
@@ -939,6 +1622,61 @@ class RatibaService {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Parses LiveScore `/stage/soccer/{country}/{stage}/{tz}` `LeagueTable` JSON.
+  static List<StandingGroup> parseLiveScoreLeagueTable(Map<String, dynamic> raw) {
+    final stages = (raw['Stages'] as List?) ?? const [];
+    if (stages.isEmpty || stages.first is! Map) return const [];
+    final stage = (stages.first as Map).cast<String, dynamic>();
+    final lt = (stage['LeagueTable'] as Map?)?.cast<String, dynamic>();
+    final leagues = (lt?['L'] as List?) ?? const [];
+    final out = <StandingGroup>[];
+
+    for (final rawL in leagues) {
+      if (rawL is! Map) continue;
+      final tables = (rawL['Tables'] as List?) ?? const [];
+      for (final rawTable in tables) {
+        if (rawTable is! Map) continue;
+        final tm = rawTable.cast<String, dynamic>();
+        // LTT == 1 is the overall league table (skip home/away splits if multiple)
+        final ltt = (tm['LTT'] as num?)?.toInt();
+        if (ltt != null && ltt != 1 && tables.length > 1) continue;
+        final teams = (tm['team'] as List?) ?? const [];
+        if (teams.isEmpty) continue;
+        final rows = <StandingRow>[];
+        for (var i = 0; i < teams.length; i++) {
+          final rawTeam = teams[i];
+          if (rawTeam is! Map) continue;
+          final t = rawTeam.cast<String, dynamic>();
+          final img = '${t['Img'] ?? ''}'.trim();
+          final logo = img.isNotEmpty
+              ? (img.startsWith('http') ? img : '$_lsImgBase$img')
+              : '';
+          final gd = (t['gd'] as num?)?.toInt() ?? 0;
+          rows.add(
+            StandingRow(
+              rank: (t['rnk'] as num?)?.toInt() ?? (i + 1),
+              teamId: '${t['Tid'] ?? ''}',
+              teamName: '${t['Tnm'] ?? ''}'.trim(),
+              teamLogo: logo,
+              played: (t['pld'] as num?)?.toInt() ?? 0,
+              won: (t['win'] as num?)?.toInt() ?? 0,
+              drawn: (t['drw'] as num?)?.toInt() ?? 0,
+              lost: (t['lst'] as num?)?.toInt() ?? 0,
+              goalDiff: gd > 0 ? '+$gd' : '$gd',
+              points: (t['pts'] as num?)?.toInt() ?? 0,
+              useEspnLogoFallback: false,
+            ),
+          );
+        }
+        if (rows.isNotEmpty) {
+          rows.sort((a, b) => a.rank.compareTo(b.rank));
+          out.add(StandingGroup(name: '${stage['Snm'] ?? ''}', rows: rows));
+        }
+      }
+    }
+    return out;
   }
 
   /// Fetches flattened standings rows for a given ESPN league slug.

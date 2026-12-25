@@ -119,6 +119,8 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+            const _SettingsLabel('MUONEKANO'),
+            _ChannelLayoutCard(currentColumns: state.channelColumns),
             const _SettingsLabel('KICHEZAJI'),
             _SettingsGroup(
               children: [
@@ -271,6 +273,241 @@ class SettingsScreen extends StatelessWidget {
 }
 
 const _whatsAppGreen = Color(0xFF25D366);
+
+/// Visual 2-per-row / 3-per-row channel grid selector in Settings.
+/// Saving persists the preference and restarts the app cleanly onto Home.
+class _ChannelLayoutCard extends StatefulWidget {
+  const _ChannelLayoutCard({required this.currentColumns});
+
+  final int currentColumns;
+
+  @override
+  State<_ChannelLayoutCard> createState() => _ChannelLayoutCardState();
+}
+
+class _ChannelLayoutCardState extends State<_ChannelLayoutCard> {
+  late int _selected = widget.currentColumns;
+  bool _saving = false;
+
+  @override
+  void didUpdateWidget(_ChannelLayoutCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentColumns != widget.currentColumns && !_saving) {
+      _selected = widget.currentColumns;
+    }
+  }
+
+  Future<void> _saveAndRefresh() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    HapticFeedback.mediumImpact();
+    final state = AppScope.read(context);
+    await state.setChannelColumns(_selected);
+    if (!mounted) return;
+    AppRestarter.restart(context, tab: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final changed = _selected != widget.currentColumns;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: changed ? AppColors.green.withValues(alpha: 0.75) : AppColors.line,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.surface2,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: const Icon(
+                  LucideIcons.layoutGrid,
+                  size: 16,
+                  color: AppColors.green,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Mpangilio wa chaneli',
+                      style: uStyle(12.5, weight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Chagua idadi ya chaneli kwa kila mstari',
+                      style: uStyle(9, color: AppColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _LayoutOptionTile(
+                  columns: 2,
+                  title: '2 kwa mstari',
+                  subtitle: 'Picha kubwa',
+                  selected: _selected == 2,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _selected = 2);
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _LayoutOptionTile(
+                  columns: 3,
+                  title: '3 kwa mstari',
+                  subtitle: 'Chaneli nyingi zaidi',
+                  selected: _selected == 3,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _selected = 3);
+                  },
+                ),
+              ),
+            ],
+          ),
+          if (changed)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: AppButton(
+                label: 'Hifadhi na Sasisha App',
+                icon: LucideIcons.rotateCw,
+                loading: _saving,
+                onTap: _saveAndRefresh,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LayoutOptionTile extends StatelessWidget {
+  const _LayoutOptionTile({
+    required this.columns,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final int columns;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      onTap: onTap,
+      scale: 0.97,
+      semanticLabel: title,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.fromLTRB(10, 11, 10, 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.green.withValues(alpha: 0.12)
+              : AppColors.surface2,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: selected ? AppColors.green : AppColors.line,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          children: [
+            // Mini visual grid preview
+            SizedBox(
+              height: 36,
+              child: Column(
+                children: [
+                  for (var r = 0; r < 2; r++) ...[
+                    if (r > 0) const SizedBox(height: 4),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          for (var c = 0; c < columns; c++) ...[
+                            if (c > 0) const SizedBox(width: 4),
+                            Expanded(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? AppColors.green
+                                      : AppColors.muted.withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 9),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (selected) ...[
+                  const Icon(
+                    LucideIcons.circleCheck,
+                    size: 12,
+                    color: AppColors.green,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: uStyle(
+                      11,
+                      weight: FontWeight.w800,
+                      color: selected ? AppColors.green : AppColors.text,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: uStyle(8.5, color: AppColors.muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _CopyButton extends StatelessWidget {
   const _CopyButton({required this.onTap});

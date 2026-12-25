@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/catalog.dart';
 import '../services/ratiba_service.dart';
+import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 
@@ -14,9 +16,10 @@ enum _StatusFilter { all, live, upcoming, finished }
 enum _RatibaView { matches, table, events }
 
 class RatibaScreen extends StatefulWidget {
-  const RatibaScreen({super.key, this.service});
+  const RatibaScreen({super.key, this.service, this.onPlayChannel});
 
   final RatibaService? service;
+  final ValueChanged<Channel>? onPlayChannel;
 
   @override
   State<RatibaScreen> createState() => _RatibaScreenState();
@@ -38,8 +41,8 @@ class _RatibaScreenState extends State<RatibaScreen> {
   DateTime? _updatedAt;
   Timer? _pollTimer;
 
-  // Standings (Msimamo) tab state
-  String _tableLeagueSlug = 'eng.1';
+  // Standings (Msimamo) tab state — defaults to Tanzania NBC Premier League first.
+  String _tableLeagueSlug = 'tanzania/premier-league';
   List<StandingGroup> _tableGroups = const [];
   bool _loadingTable = false;
 
@@ -96,7 +99,7 @@ class _RatibaScreenState extends State<RatibaScreen> {
         _refreshing = false;
         _updatedAt = DateTime.now();
       });
-      if (_view == _RatibaView.events) {
+      if (_view == _RatibaView.events || _isToday) {
         _loadLiveEventsDetails(force: force);
       }
     } catch (_) {
@@ -136,8 +139,8 @@ class _RatibaScreenState extends State<RatibaScreen> {
   Future<void> _loadLiveEventsDetails({bool force = false}) async {
     final candidates = [
       ..._matches.where((m) => m.isLive),
-      ..._matches.where((m) => m.isFinished && m.goals.isNotEmpty),
-    ].take(8).toList();
+      ..._matches.where((m) => m.isFinished),
+    ].take(12).toList();
     if (candidates.isEmpty) return;
     final toFetch = force
         ? candidates
@@ -231,6 +234,7 @@ class _RatibaScreenState extends State<RatibaScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final state = AppScope.of(context);
     final liveMatches = _matches.where((m) => m.isLive).toList();
     final upcomingCount = _matches.where((m) => m.isUpcoming).length;
     final finishedCount = _matches.where((m) => m.isFinished).length;
@@ -238,6 +242,7 @@ class _RatibaScreenState extends State<RatibaScreen> {
     final visibleMatches = _filteredMatches;
     final visibleGroups = RatibaService.groupByLeague(visibleMatches);
     final liveFeed = RatibaService.buildLiveEventsFeed(_matches, _liveDetails);
+    final channels = state.catalog.channels;
 
     return SafeArea(
       bottom: false,
@@ -307,6 +312,9 @@ class _RatibaScreenState extends State<RatibaScreen> {
                   child: _LiveSpotlight(
                     matches: liveMatches,
                     onOpen: _openMatchDetail,
+                    onWatchLive: widget.onPlayChannel != null && channels.isNotEmpty
+                        ? _watchMatchLive
+                        : null,
                   ),
                 ),
               if (_loading)
@@ -335,7 +343,10 @@ class _RatibaScreenState extends State<RatibaScreen> {
                       return _LeagueSection(
                         group: group,
                         onMatchTap: _openMatchDetail,
-                        onStandingsTap: group.slug.contains('.')
+                        onWatchLive: widget.onPlayChannel != null && channels.isNotEmpty
+                            ? _watchMatchLive
+                            : null,
+                        onStandingsTap: RatibaService.supportsStandings(group.slug)
                             ? () => _openLeagueStandings(group)
                             : null,
                       );
@@ -577,6 +588,9 @@ class _RatibaScreenState extends State<RatibaScreen> {
           child: _LiveSpotlight(
             matches: liveMatches,
             onOpen: _openMatchDetail,
+            onWatchLive: widget.onPlayChannel != null && AppScope.of(context).catalog.channels.isNotEmpty
+                ? _watchMatchLive
+                : null,
           ),
         ),
       SliverToBoxAdapter(
@@ -919,7 +933,40 @@ class _RatibaScreenState extends State<RatibaScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _MatchDetailSheet(match: match, service: _service),
+      builder: (_) => _MatchDetailSheet(
+        match: match,
+        service: _service,
+        onPlayChannel: widget.onPlayChannel,
+      ),
+    );
+  }
+
+  void _watchMatchLive(FootballMatch match) {
+    final play = widget.onPlayChannel;
+    if (play == null) return;
+    final state = AppScope.read(context);
+    final matched = RatibaChannelMatcher.forMatch(match, state.catalog.channels);
+    if (matched.isEmpty) {
+      showAppToast(context, 'Hakuna chaneli za michezo zilizopatikana kwa sasa.');
+      return;
+    }
+    HapticFeedback.selectionClick();
+    if (matched.length == 1) {
+      play(matched.first);
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _WatchMatchChannelsSheet(
+        match: match,
+        channels: matched,
+        onSelectChannel: (channel) {
+          Navigator.of(context).pop();
+          play(channel);
+        },
+      ),
     );
   }
 
@@ -1118,13 +1165,20 @@ class _LeagueChip extends StatelessWidget {
 }
 
 class _LiveSpotlight extends StatelessWidget {
-  const _LiveSpotlight({required this.matches, required this.onOpen});
+  const _LiveSpotlight({
+    required this.matches,
+    required this.onOpen,
+    this.onWatchLive,
+  });
 
   final List<FootballMatch> matches;
   final ValueChanged<FootballMatch> onOpen;
+  final ValueChanged<FootballMatch>? onWatchLive;
 
   @override
   Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final showWatch = onWatchLive != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1134,15 +1188,19 @@ class _LiveSpotlight extends StatelessWidget {
             children: [
               const _PulsingDot(color: AppColors.red, size: 7),
               const SizedBox(width: 8),
-              Text(
-                'Mechi Zinazoendelea Sasa',
-                style: uStyle(14, weight: FontWeight.w800, letterSpacing: -0.2),
+              Expanded(
+                child: Text(
+                  'Mechi Zinazoendelea Sasa',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: uStyle(14, weight: FontWeight.w800, letterSpacing: -0.2),
+                ),
               ),
             ],
           ),
         ),
         SizedBox(
-          height: 152,
+          height: showWatch ? 186 : 152,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -1150,6 +1208,10 @@ class _LiveSpotlight extends StatelessWidget {
             separatorBuilder: (_, _) => const SizedBox(width: 12),
             itemBuilder: (context, index) {
               final m = matches[index];
+              final canWatchAny = RatibaChannelMatcher.forMatch(
+                m,
+                state.catalog.channels,
+              ).any(state.canWatch);
               return Pressable(
                 onTap: () => onOpen(m),
                 scale: 0.97,
@@ -1214,8 +1276,8 @@ class _LiveSpotlight extends StatelessWidget {
                           Expanded(
                             child: Column(
                               children: [
-                                TeamCrest(team: m.home, size: 38),
-                                const SizedBox(height: 6),
+                                TeamCrest(team: m.home, size: 36),
+                                const SizedBox(height: 5),
                                 Text(
                                   m.home.shortName,
                                   maxLines: 1,
@@ -1233,7 +1295,7 @@ class _LiveSpotlight extends StatelessWidget {
                                 Text(
                                   '${m.homeScore ?? 0} - ${m.awayScore ?? 0}',
                                   style: uStyle(
-                                    26,
+                                    25,
                                     weight: FontWeight.w800,
                                     color: AppColors.green,
                                     letterSpacing: -0.5,
@@ -1255,8 +1317,8 @@ class _LiveSpotlight extends StatelessWidget {
                           Expanded(
                             child: Column(
                               children: [
-                                TeamCrest(team: m.away, size: 38),
-                                const SizedBox(height: 6),
+                                TeamCrest(team: m.away, size: 36),
+                                const SizedBox(height: 5),
                                 Text(
                                   m.away.shortName,
                                   maxLines: 1,
@@ -1270,7 +1332,7 @@ class _LiveSpotlight extends StatelessWidget {
                         ],
                       ),
                       const Spacer(),
-                      if (m.goals.isNotEmpty)
+                      if (m.goals.isNotEmpty) ...[
                         Text(
                           m.goals
                               .take(3)
@@ -1280,6 +1342,39 @@ class _LiveSpotlight extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
                           style: uStyle(9, weight: FontWeight.w600, color: AppColors.muted),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                      if (showWatch)
+                        Pressable(
+                          onTap: () => onWatchLive!(m),
+                          scale: 0.96,
+                          child: Container(
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: canWatchAny ? AppColors.green : const Color(0xFFFFC53D),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  canWatchAny ? LucideIcons.tv : LucideIcons.lock,
+                                  size: 13,
+                                  color: AppColors.ink,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  canWatchAny ? 'Tazama Live' : 'Lipia • Tazama Live',
+                                  style: uStyle(
+                                    10.5,
+                                    weight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                     ],
                   ),
@@ -1297,11 +1392,13 @@ class _LeagueSection extends StatelessWidget {
   const _LeagueSection({
     required this.group,
     required this.onMatchTap,
+    this.onWatchLive,
     this.onStandingsTap,
   });
 
   final LeagueGroup group;
   final ValueChanged<FootballMatch> onMatchTap;
+  final ValueChanged<FootballMatch>? onWatchLive;
   final VoidCallback? onStandingsTap;
 
   @override
@@ -1395,6 +1492,9 @@ class _LeagueSection extends StatelessWidget {
                   _MatchRow(
                     match: group.matches[i],
                     onTap: () => onMatchTap(group.matches[i]),
+                    onWatchLive: onWatchLive != null && group.matches[i].isLive
+                        ? () => onWatchLive!(group.matches[i])
+                        : null,
                   ),
                 ],
               ],
@@ -1407,10 +1507,15 @@ class _LeagueSection extends StatelessWidget {
 }
 
 class _MatchRow extends StatelessWidget {
-  const _MatchRow({required this.match, required this.onTap});
+  const _MatchRow({
+    required this.match,
+    required this.onTap,
+    this.onWatchLive,
+  });
 
   final FootballMatch match;
   final VoidCallback onTap;
+  final VoidCallback? onWatchLive;
 
   @override
   Widget build(BuildContext context) {
@@ -1464,7 +1569,31 @@ class _MatchRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Icon(LucideIcons.chevronRight, size: 15, color: AppColors.dim),
+                if (onWatchLive != null) ...[
+                  Pressable(
+                    onTap: onWatchLive,
+                    scale: 0.94,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.green,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(LucideIcons.tv, size: 11, color: AppColors.ink),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Tazama',
+                            style: uStyle(9, weight: FontWeight.w800, color: AppColors.ink),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ] else
+                  const Icon(LucideIcons.chevronRight, size: 15, color: AppColors.dim),
               ],
             ),
             if (match.goals.isNotEmpty) ...[
@@ -1854,10 +1983,15 @@ class _EmptyRatiba extends StatelessWidget {
 }
 
 class _MatchDetailSheet extends StatefulWidget {
-  const _MatchDetailSheet({required this.match, required this.service});
+  const _MatchDetailSheet({
+    required this.match,
+    required this.service,
+    this.onPlayChannel,
+  });
 
   final FootballMatch match;
   final RatibaService service;
+  final ValueChanged<Channel>? onPlayChannel;
 
   @override
   State<_MatchDetailSheet> createState() => _MatchDetailSheetState();
@@ -1893,7 +2027,7 @@ class _MatchDetailSheetState extends State<_MatchDetailSheet> {
     try {
       final detail = await widget.service.fetchMatchDetail(widget.match);
       var groups = detail.standingGroups;
-      if (groups.isEmpty && widget.match.leagueSlug.contains('.')) {
+      if (groups.isEmpty && RatibaService.supportsStandings(widget.match.leagueSlug)) {
         groups = await widget.service.fetchLeagueStandingGroups(
           widget.match.leagueSlug,
           force: silent,
@@ -2102,6 +2236,14 @@ class _MatchDetailSheetState extends State<_MatchDetailSheet> {
                     ],
                   ),
                 ],
+                if (widget.onPlayChannel != null && !m.isFinished)
+                  _MatchWatchChannelsBar(
+                    match: m,
+                    onSelectChannel: (channel) {
+                      Navigator.of(context).pop();
+                      widget.onPlayChannel!(channel);
+                    },
+                  ),
               ],
             ),
           ),
@@ -3052,3 +3194,385 @@ class _StandingsGroupsColumn extends StatelessWidget {
 }
 
 String _two(int value) => value.toString().padLeft(2, '0');
+
+/// Matches live/upcoming football fixtures against the app's live TV channels
+/// so users can jump straight to a broadcast channel (with subscription check).
+class RatibaChannelMatcher {
+  RatibaChannelMatcher._();
+
+  static List<Channel> forMatch(FootballMatch match, List<Channel> allChannels) {
+    if (allChannels.isEmpty) return const [];
+    final leagueHay = '${match.countryCode} ${match.leagueSlug} ${match.leagueName}'.toLowerCase();
+    final isTanzania = leagueHay.contains('tanzania') || leagueHay.contains('nbc');
+    final isCaf = leagueHay.contains('caf') || leagueHay.contains('africa') || leagueHay.contains('afcon');
+    final isEurope = leagueHay.contains('england') ||
+        leagueHay.contains('spain') ||
+        leagueHay.contains('italy') ||
+        leagueHay.contains('germany') ||
+        leagueHay.contains('france') ||
+        leagueHay.contains('uefa') ||
+        leagueHay.contains('champions') ||
+        leagueHay.contains('premier') ||
+        leagueHay.contains('laliga') ||
+        leagueHay.contains('serie') ||
+        leagueHay.contains('bundesliga');
+
+    int score(Channel c) {
+      final cat = c.category.toLowerCase();
+      final name = c.name.toLowerCase();
+      var s = 0;
+      final isSportsCat = cat.contains('mpira') ||
+          cat.contains('michezo') ||
+          cat.contains('sport') ||
+          cat.contains('soka') ||
+          cat.contains('football');
+      final isSportsName = name.contains('sport') ||
+          name.contains('azam') ||
+          name.contains('soka') ||
+          name.contains('bein') ||
+          name.contains('goal') ||
+          name.contains('tnt') ||
+          name.contains('sky') ||
+          name.contains('canal') ||
+          name.contains('espn') ||
+          name.contains('football') ||
+          name.contains('premier') ||
+          name.contains('laliga') ||
+          name.contains('arena') ||
+          name.contains('zbc');
+      if (isSportsCat) s += 40;
+      if (isSportsName) s += 30;
+      if (isTanzania && (name.contains('azam') || name.contains('zbc') || name.contains('tbc') || name.contains('nbc'))) {
+        s += 60;
+      }
+      if (isCaf && (name.contains('azam') || name.contains('supersport') || name.contains('bein') || name.contains('caf'))) {
+        s += 55;
+      }
+      if (isEurope &&
+          (name.contains('supersport') ||
+              name.contains('bein') ||
+              name.contains('tnt') ||
+              name.contains('sky') ||
+              name.contains('canal') ||
+              name.contains('sport'))) {
+        s += 55;
+      }
+      if (name.contains(match.home.shortName.toLowerCase()) ||
+          name.contains(match.away.shortName.toLowerCase())) {
+        s += 80;
+      }
+      return s;
+    }
+
+    final scored = [
+      for (final c in allChannels) (channel: c, score: score(c)),
+    ];
+    final sportsOnly = scored.where((e) => e.score > 0).toList();
+    final chosen = sportsOnly.isNotEmpty ? sportsOnly : scored;
+    chosen.sort((a, b) => b.score.compareTo(a.score));
+    return [for (final e in chosen) e.channel];
+  }
+}
+
+class _MatchWatchChannelsBar extends StatelessWidget {
+  const _MatchWatchChannelsBar({
+    required this.match,
+    required this.onSelectChannel,
+  });
+
+  final FootballMatch match;
+  final ValueChanged<Channel> onSelectChannel;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final channels = RatibaChannelMatcher.forMatch(match, state.catalog.channels);
+    if (channels.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: match.isLive
+                ? AppColors.green.withValues(alpha: 0.6)
+                : AppColors.line,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  LucideIcons.tv,
+                  size: 13,
+                  color: match.isLive ? AppColors.green : AppColors.muted,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    match.isLive
+                        ? 'Tazama Mubashara Kwenye Chaneli Zetu'
+                        : 'Chaneli za Kutazama Mechi Hii',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: uStyle(10.5, weight: FontWeight.w800),
+                  ),
+                ),
+                if (state.paymentsEnabled && !state.isSubscribed)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFC53D).withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'LIPIA',
+                      style: uStyle(
+                        8,
+                        weight: FontWeight.w900,
+                        color: const Color(0xFFFFC53D),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < channels.length && i < 8; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    _ChannelWatchChip(
+                      channel: channels[i],
+                      canWatch: state.canWatch(channels[i]),
+                      onTap: () => onSelectChannel(channels[i]),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChannelWatchChip extends StatelessWidget {
+  const _ChannelWatchChip({
+    required this.channel,
+    required this.canWatch,
+    required this.onTap,
+  });
+
+  final Channel channel;
+  final bool canWatch;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      onTap: onTap,
+      scale: 0.95,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: canWatch
+              ? AppColors.green.withValues(alpha: 0.14)
+              : AppColors.surface2,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: canWatch
+                ? AppColors.green.withValues(alpha: 0.7)
+                : const Color(0xFFFFC53D).withValues(alpha: 0.5),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              canWatch ? LucideIcons.play : LucideIcons.lock,
+              size: 12,
+              color: canWatch ? AppColors.green : const Color(0xFFFFC53D),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              channel.name,
+              style: uStyle(
+                10.5,
+                weight: FontWeight.w800,
+                color: AppColors.text,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WatchMatchChannelsSheet extends StatelessWidget {
+  const _WatchMatchChannelsSheet({
+    required this.match,
+    required this.channels,
+    required this.onSelectChannel,
+  });
+
+  final FootballMatch match;
+  final List<Channel> channels;
+  final ValueChanged<Channel> onSelectChannel;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    return Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.68),
+      decoration: const BoxDecoration(
+        color: AppColors.sheet,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: AppColors.line)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: AppColors.line,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+            child: Row(
+              children: [
+                const _PulsingDot(color: AppColors.red, size: 7),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${match.home.shortName} vs ${match.away.shortName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: uStyle(14.5, weight: FontWeight.w800),
+                      ),
+                      Text(
+                        state.isSubscribed
+                            ? 'Chagua chaneli kutazama mubashara sasa'
+                            : 'Chaneli za malipo zinahitaji kifurushi kutazama live',
+                        style: uStyle(10.5, color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => Navigator.of(context).pop(),
+                  child: const Icon(LucideIcons.x, size: 20, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: AppColors.line),
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              padding: EdgeInsets.fromLTRB(18, 12, 18, 20 + safeBottom),
+              itemCount: channels.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final c = channels[index];
+                final allowed = state.canWatch(c);
+                return Pressable(
+                  onTap: () => onSelectChannel(c),
+                  scale: 0.98,
+                  child: Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: allowed
+                            ? AppColors.green.withValues(alpha: 0.55)
+                            : AppColors.line,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(9),
+                          child: SizedBox(
+                            width: 46,
+                            height: 36,
+                            child: c.image.isNotEmpty
+                                ? NetImage(c.image)
+                                : Container(
+                                    color: AppColors.surface2,
+                                    child: const Icon(LucideIcons.tv, size: 18, color: AppColors.muted),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: uStyle(13, weight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                c.category,
+                                style: uStyle(10, color: AppColors.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: allowed ? AppColors.green : const Color(0xFFFFC53D),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                allowed ? LucideIcons.play : LucideIcons.lock,
+                                size: 12,
+                                color: AppColors.ink,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                allowed ? 'Tazama' : 'Lipia',
+                                style: uStyle(10.5, weight: FontWeight.w800, color: AppColors.ink),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

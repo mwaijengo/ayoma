@@ -600,13 +600,35 @@ class _PlanOption extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(
-              plan.price,
-              style: uStyle(
-                14,
-                weight: FontWeight.w700,
-                color: selected ? AppColors.ink : AppColors.text,
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (plan.hasOffer)
+                  Text(
+                    plan.originalPrice,
+                    style: uStyle(
+                      9.5,
+                      weight: FontWeight.w700,
+                      color: selected
+                          ? AppColors.ink.withValues(alpha: 0.65)
+                          : AppColors.muted,
+                    ).copyWith(
+                      decoration: TextDecoration.lineThrough,
+                      decorationColor: selected
+                          ? AppColors.ink.withValues(alpha: 0.65)
+                          : AppColors.muted,
+                    ),
+                  ),
+                Text(
+                  plan.price,
+                  style: uStyle(
+                    14,
+                    weight: FontWeight.w700,
+                    color: selected ? AppColors.ink : AppColors.text,
+                  ),
+                ),
+              ],
             ),
             if (expanded != null) ...[
               const SizedBox(width: 8),

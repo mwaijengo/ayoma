@@ -5,6 +5,7 @@ import '../state/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'notifications_screen.dart';
+import 'offer_screen.dart';
 import 'plans_screen.dart';
 import 'settings_screen.dart';
 import 'slides_screen.dart';
@@ -38,6 +39,12 @@ class MoreScreen extends StatelessWidget {
                     title: 'Packages & prices',
                     subtitle: 'Wiki, Mwezi, Miezi 3 and custom packages',
                     onTap: () => open(const PlansScreen()),
+                  ),
+                  _Item(
+                    icon: LucideIcons.tag,
+                    title: 'Ofa & Punguzo',
+                    subtitle: 'Publish timed free or price-discount offers with countdown',
+                    onTap: () => open(const OfferScreen()),
                   ),
                 ],
               ),

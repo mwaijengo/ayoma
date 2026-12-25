@@ -347,6 +347,54 @@ class Payment {
   }
 }
 
+class PromoOffer {
+  const PromoOffer({
+    required this.id,
+    required this.enabled,
+    required this.active,
+    required this.type,
+    required this.title,
+    required this.subtitle,
+    required this.discountPercent,
+    required this.discountTzs,
+    required this.planId,
+    required this.freeDays,
+    required this.endsAt,
+    this.claimsCount = 0,
+  });
+
+  factory PromoOffer.fromJson(Json j) => PromoOffer(
+    id: _str(j['id']),
+    enabled: j['enabled'] == true,
+    active: j['active'] == true,
+    type: _str(j['type']) == 'free' ? 'free' : 'discount',
+    title: _str(j['title']),
+    subtitle: _str(j['subtitle']),
+    discountPercent: _int(j['discountPercent']),
+    discountTzs: _int(j['discountTzs']),
+    planId: _str(j['planId']),
+    freeDays: _int(j['freeDays']).clamp(1, 365),
+    endsAt: _date(j['endsAt']),
+    claimsCount: _int(j['claimsCount']),
+  );
+
+  final String id;
+  final bool enabled;
+  final bool active;
+  final String type;
+  final String title;
+  final String subtitle;
+  final int discountPercent;
+  final int discountTzs;
+  final String planId;
+  final int freeDays;
+  final DateTime? endsAt;
+  final int claimsCount;
+
+  bool get isFree => type == 'free';
+  bool get isLive => active && endsAt != null && endsAt!.isAfter(DateTime.now());
+}
+
 class DashboardData {
   DashboardData({
     required this.stats,
@@ -354,10 +402,12 @@ class DashboardData {
     required this.recentPayments,
     this.allChannelsFree = false,
     this.wallpaperMode = false,
+    this.offer,
   });
 
   factory DashboardData.fromJson(Json j) {
     final controls = (j['controls'] as Map?) ?? const {};
+    final rawOffer = controls['offer'];
     return DashboardData(
       stats: {for (final e in (j['stats'] as Map).entries) '${e.key}': _int(e.value)},
       last7Days: [
@@ -367,6 +417,7 @@ class DashboardData {
       recentPayments: [for (final p in j['recentPayments'] as List) Payment.fromJson(p as Json)],
       allChannelsFree: controls['allChannelsFree'] == true,
       wallpaperMode: controls['wallpaperMode'] == true,
+      offer: rawOffer is Map ? PromoOffer.fromJson(rawOffer.cast<String, dynamic>()) : null,
     );
   }
 
@@ -375,6 +426,7 @@ class DashboardData {
   final List<Payment> recentPayments;
   final bool allChannelsFree;
   final bool wallpaperMode;
+  final PromoOffer? offer;
 
   int operator [](String key) => stats[key] ?? 0;
 }
@@ -426,11 +478,13 @@ class AppSettings {
     required this.services,
     this.allChannelsFree = false,
     this.wallpaperMode = false,
+    this.offer,
   });
 
   factory AppSettings.fromJson(Json j) {
     final m = (j['maintenance'] as Map?) ?? {};
     final u = (j['appUpdate'] as Map?) ?? {};
+    final rawOffer = j['offer'];
     return AppSettings(
       maintenanceEnabled: m['enabled'] == true,
       maintenanceMessage: _str(m['message']),
@@ -443,6 +497,7 @@ class AppSettings {
       refreshToken: _int(j['refreshToken']),
       allChannelsFree: j['allChannelsFree'] == true,
       wallpaperMode: j['wallpaperMode'] == true,
+      offer: rawOffer is Map ? PromoOffer.fromJson(rawOffer.cast<String, dynamic>()) : null,
       services: {
         for (final e in ((j['services'] as Map?) ?? {}).entries) '${e.key}': e.value == true,
       },
@@ -460,5 +515,6 @@ class AppSettings {
   final int refreshToken;
   final bool allChannelsFree;
   final bool wallpaperMode;
+  final PromoOffer? offer;
   final Map<String, bool> services;
 }

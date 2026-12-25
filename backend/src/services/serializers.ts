@@ -1,4 +1,5 @@
 import { isEmbedApiPlayer, resolveEmbedApi } from './embedResolver';
+import { effectivePlanPrice, type OfferSettings } from './settings';
 import { userStatus } from './subscriptions';
 
 export type ChannelRow = {
@@ -177,7 +178,22 @@ export type PlanRow = {
   sort_order: number;
 };
 
-export function publicPlan(p: PlanRow) {
+export function publicPlan(p: PlanRow, offer?: OfferSettings | null) {
+  const pricing = effectivePlanPrice(p, offer);
+  return {
+    id: p.id,
+    name: p.name,
+    days: p.days,
+    priceTzs: pricing.priceTzs,
+    originalPriceTzs: pricing.originalPriceTzs,
+    offerBadge: pricing.offerBadge,
+    quality: p.quality,
+    description: p.description,
+    recommended: p.recommended,
+  };
+}
+
+export function adminPlan(p: PlanRow) {
   return {
     id: p.id,
     name: p.name,
@@ -186,11 +202,9 @@ export function publicPlan(p: PlanRow) {
     quality: p.quality,
     description: p.description,
     recommended: p.recommended,
+    active: p.active,
+    sortOrder: p.sort_order,
   };
-}
-
-export function adminPlan(p: PlanRow) {
-  return { ...publicPlan(p), active: p.active, sortOrder: p.sort_order };
 }
 
 export type UserRow = {

@@ -27,7 +27,13 @@ import {
   type SlideRow,
   type UserRow,
 } from '../services/serializers';
-import { bumpRefreshToken, getSetting, setSetting } from '../services/settings';
+import {
+  bumpRefreshToken,
+  getSetting,
+  isOfferActive,
+  type OfferSettings,
+  setSetting,
+} from '../services/settings';
 import { sonicPesaConfigured, webhookSigningSecret } from '../services/sonicPesa';
 
 export const adminRouter = Router();
@@ -35,8 +41,8 @@ adminRouter.use(requireAdmin);
 
 const startOfToday = `(date_trunc('day', now() AT TIME ZONE '${BUSINESS_TZ}') AT TIME ZONE '${BUSINESS_TZ}')`;
 const startOfMonth = `(date_trunc('month', now() AT TIME ZONE '${BUSINESS_TZ}') AT TIME ZONE '${BUSINESS_TZ}')`;
-/** Revenue counts real money only, not free admin grants. */
-const REVENUE = `status = 'paid' AND provider <> 'admin_grant'`;
+/** Revenue counts real money only, not free admin grants or free offers. */
+const REVENUE = `status = 'paid' AND provider NOT IN ('admin_grant', 'offer_free')`;
 
 /**
  * Deletes images uploaded from the admin app once no channel or banner uses
@@ -84,7 +90,7 @@ adminRouter.get(
              COALESCE(SUM(p.amount_tzs), 0)::text AS revenue
       FROM generate_series(${startOfToday} - interval '6 days', ${startOfToday}, interval '1 day') AS d(day)
       LEFT JOIN payments p
-        ON p.status = 'paid' AND p.provider <> 'admin_grant'
+        ON p.status = 'paid' AND p.provider NOT IN ('admin_grant', 'offer_free')
        AND p.paid_at >= d.day AND p.paid_at < d.day + interval '1 day'
       GROUP BY d.day ORDER BY d.day
     `);
@@ -93,10 +99,21 @@ adminRouter.get(
       JOIN users u ON u.id = p.user_id
       ORDER BY p.created_at DESC LIMIT 8
     `);
-    const [channelAccess, appMode] = await Promise.all([
+    const [channelAccess, appMode, offer] = await Promise.all([
       getSetting('channel_access'),
       getSetting('app_mode'),
+      getSetting('offer'),
     ]);
+    const claimsCount = offer.id
+      ? Number(
+          (
+            await queryOne<{ n: string }>(
+              'SELECT COUNT(*)::text AS n FROM offer_claims WHERE offer_id = $1',
+              [offer.id],
+            )
+          )?.n ?? 0,
+        )
+      : 0;
     const n = (k: string) => Number(stats?.[k] ?? 0);
     res.json({
       ok: true,
@@ -117,6 +134,7 @@ adminRouter.get(
       controls: {
         allChannelsFree: channelAccess.allFree,
         wallpaperMode: appMode.wallpaperOnly,
+        offer: { ...offer, active: isOfferActive(offer), claimsCount },
       },
       last7Days: daily.map((d) => ({ day: d.day, revenue: Number(d.revenue) })),
       recentPayments: recent.map(adminPayment),
@@ -687,6 +705,118 @@ adminRouter.post(
   }),
 );
 
+async function offerPayload() {
+  const offer = await getSetting('offer');
+  const claimsCount = offer.id
+    ? Number(
+        (
+          await queryOne<{ n: string }>(
+            'SELECT COUNT(*)::text AS n FROM offer_claims WHERE offer_id = $1',
+            [offer.id],
+          )
+        )?.n ?? 0,
+      )
+    : 0;
+  return { ...offer, active: isOfferActive(offer), claimsCount };
+}
+
+const offerBody = z.object({
+  enabled: z.boolean(),
+  type: z.enum(['discount', 'free']).default('discount'),
+  title: z.string().trim().max(100).default('Lipia kifurushi kwa bei ya ofa'),
+  subtitle: z.string().trim().max(220).default(''),
+  discountPercent: z.coerce.number().int().min(0).max(95).default(0),
+  discountTzs: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  planId: z.string().trim().max(60).default(''),
+  freeDays: z.coerce.number().int().min(1).max(365).default(3),
+  endsAt: z.string().trim().max(64).default(''),
+  /** When true, generates a new offer ID so users can claim a new free offer. */
+  freshOffer: z.boolean().optional(),
+  /** When true and enabled, sends a push notification to free & expired users. */
+  notifyUsers: z.boolean().optional(),
+});
+
+adminRouter.get(
+  '/offer',
+  route(async (_req, res) => {
+    res.json({ ok: true, offer: await offerPayload() });
+  }),
+);
+
+adminRouter.put(
+  '/offer',
+  route(async (req, res) => {
+    const body = offerBody.parse(req.body);
+    const prev = await getSetting('offer');
+
+    if (body.enabled) {
+      const endsMs = Date.parse(body.endsAt);
+      if (!body.endsAt || !Number.isFinite(endsMs) || endsMs <= Date.now()) {
+        throw new HttpError(400, 'Offer end time must be in the future.', 'INVALID_OFFER_END');
+      }
+      if (body.type === 'discount' && body.discountPercent <= 0 && body.discountTzs <= 0) {
+        throw new HttpError(
+          400,
+          'Set a discount percentage or TSh amount off.',
+          'INVALID_OFFER_DISCOUNT',
+        );
+      }
+      if (body.type === 'free' && body.freeDays < 1) {
+        throw new HttpError(400, 'Free days must be at least 1.', 'INVALID_OFFER_DAYS');
+      }
+    }
+
+    const shouldRotateId =
+      body.enabled &&
+      (body.freshOffer === true ||
+        !prev.id ||
+        !prev.enabled ||
+        prev.type !== body.type);
+    const next: OfferSettings = {
+      id: shouldRotateId ? `ofa-${Date.now()}` : prev.id,
+      enabled: body.enabled,
+      type: body.type,
+      title:
+        body.title ||
+        (body.type === 'free'
+          ? `Pata siku ${body.freeDays} za bure!`
+          : 'Lipia kifurushi kwa bei ya ofa'),
+      subtitle: body.subtitle,
+      discountPercent: body.type === 'discount' ? body.discountPercent : 0,
+      discountTzs: body.type === 'discount' ? body.discountTzs : 0,
+      planId: body.type === 'discount' ? body.planId : '',
+      freeDays: body.freeDays,
+      endsAt: body.enabled ? new Date(Date.parse(body.endsAt)).toISOString() : '',
+    };
+
+    await setSetting('offer', next);
+    await bumpRefreshToken();
+    if (pushConfigured()) {
+      pushRefreshCommand().catch((err) => logger.warn({ err }, 'offer_refresh_push_failed'));
+    }
+
+    let notification = null;
+    if (body.enabled && body.notifyUsers && pushConfigured()) {
+      const notifBody =
+        next.subtitle ||
+        (next.type === 'free'
+          ? `Dai siku ${next.freeDays} za bure sasa hivi kwenye AyomaMax kabla ofa haijaisha!`
+          : 'Fungua AyomaMax sasa ulipie kifurushi kwa bei ya ofa kabla muda haujaisha!');
+      try {
+        notification = await sendNotification({
+          title: next.title,
+          body: notifBody,
+          target: 'free',
+        });
+      } catch (err) {
+        logger.warn({ err }, 'offer_promo_push_failed');
+      }
+    }
+
+    res.json({ ok: true, offer: await offerPayload(), notification });
+  }),
+);
+
 // ───────────────────────────── Settings ─────────────────────────────
 
 const settingsBody = z.object({
@@ -704,13 +834,14 @@ const settingsBody = z.object({
 });
 
 async function settingsPayload() {
-  const [maintenance, appUpdate, support, refresh, channelAccess, appMode] = await Promise.all([
+  const [maintenance, appUpdate, support, refresh, channelAccess, appMode, offer] = await Promise.all([
     getSetting('maintenance'),
     getSetting('app_update'),
     getSetting('support'),
     getSetting('refresh'),
     getSetting('channel_access'),
     getSetting('app_mode'),
+    offerPayload(),
   ]);
   return {
     maintenance,
@@ -719,6 +850,7 @@ async function settingsPayload() {
     refreshToken: refresh.token,
     allChannelsFree: channelAccess.allFree,
     wallpaperMode: appMode.wallpaperOnly,
+    offer,
     services: {
       sonicPesa: sonicPesaConfigured(),
       sonicPesaWebhook: webhookSigningSecret().length > 0,

@@ -2,6 +2,7 @@ import { query, queryOne, transaction } from '../db/pool';
 import { HttpError } from '../lib/http';
 import { logger } from '../lib/logger';
 import type { PaymentRow, PlanRow, UserRow } from './serializers';
+import { effectivePlanPrice, getSetting } from './settings';
 import * as sonic from './sonicPesa';
 import { activateSubscription } from './subscriptions';
 
@@ -71,10 +72,16 @@ export async function startMobilePayment(
 
   await query('UPDATE users SET name = $2, phone = $3 WHERE id = $1', [user.id, input.name, phone.local]);
 
+  const offer = await getSetting('offer');
+  const pricing = effectivePlanPrice(plan, offer);
+  const offerNote = pricing.originalPriceTzs
+    ? `Ofa ${pricing.offerBadge} (bei ya awali TSh ${pricing.originalPriceTzs.toLocaleString('en-US')})`
+    : '';
+
   const payment = await queryOne<PaymentRow>(
-    `INSERT INTO payments (user_id, plan_id, plan_name, days, amount_tzs, phone, payer_name, provider)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, 'sonicpesa') RETURNING *`,
-    [user.id, plan.id, plan.name, plan.days, plan.price_tzs, phone.local, input.name],
+    `INSERT INTO payments (user_id, plan_id, plan_name, days, amount_tzs, phone, payer_name, provider, note)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'sonicpesa', $8) RETURNING *`,
+    [user.id, plan.id, plan.name, plan.days, pricing.priceTzs, phone.local, input.name, offerNote],
   );
   if (!payment) throw new Error('payment insert failed');
 
@@ -82,7 +89,7 @@ export async function startMobilePayment(
     phone: phone.local,
     name: input.name,
     email: `user${user.id}@ayoma.app`,
-    amountTzs: plan.price_tzs,
+    amountTzs: pricing.priceTzs,
     reference: `ayoma-${payment.id}`,
     planId: plan.id,
   });

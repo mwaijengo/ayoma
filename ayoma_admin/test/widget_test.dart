@@ -62,6 +62,66 @@ MockClient _server({List<http.Request>? log}) => MockClient((req) async {
     return _json({'ok': false, 'error': 'Session expired. Log in again.'}, 401);
   }
   if (path.endsWith('/admin/dashboard')) return _json(_dashboard);
+  if (path.endsWith('/admin/offer')) {
+    if (req.method == 'PUT') {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      return _json({
+        'ok': true,
+        'offer': {
+          'id': 'ofa-1',
+          ...body,
+          'active': body['enabled'] == true,
+          'claimsCount': 0,
+        },
+      });
+    }
+    return _json({
+      'ok': true,
+      'offer': {
+        'id': '',
+        'enabled': false,
+        'active': false,
+        'type': 'discount',
+        'title': 'Lipia kifurushi kwa bei ya ofa',
+        'subtitle': 'Punguzo maalum la muda mfupi',
+        'discountPercent': 30,
+        'discountTzs': 0,
+        'planId': '',
+        'freeDays': 3,
+        'endsAt': '',
+        'claimsCount': 0,
+      },
+    });
+  }
+  if (path.endsWith('/admin/plans')) {
+    return _json({
+      'ok': true,
+      'plans': [
+        {
+          'id': 'weekly',
+          'name': 'Wiki 1',
+          'days': 7,
+          'priceTzs': 2000,
+          'quality': 'HD',
+          'description': 'Chaneli zote',
+          'recommended': false,
+          'active': true,
+          'sortOrder': 1,
+        },
+        {
+          'id': 'premium',
+          'name': 'Mwezi 1',
+          'days': 30,
+          'priceTzs': 5000,
+          'quality': 'HD Kamili',
+          'description': 'Chaneli zote',
+          'recommended': true,
+          'active': true,
+          'sortOrder': 2,
+        },
+      ],
+    });
+  }
   if (path.endsWith('/admin/settings')) {
     return _json({
       'ok': true,
@@ -168,5 +228,28 @@ void main() {
   test('server URL normalisation', () {
     expect(normalizeServerUrl('api.example.com/'), 'https://api.example.com');
     expect(normalizeServerUrl('http://10.0.2.2:8080/api/v1/'), 'http://10.0.2.2:8080');
+  });
+
+  testWidgets('admin can open Ofa & Punguzo from dashboard and preview prices', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ayoma.admin.token': 'tok',
+      'ayoma.admin.expiresAt': DateTime.now().add(const Duration(hours: 5)).toIso8601String(),
+    });
+    final session = Session(
+      prefs: await SharedPreferences.getInstance(),
+      client: ApiClient(baseUrl: 'http://test', client: _server()),
+    );
+    await _pumpApp(tester, session);
+
+    await tester.scrollUntilVisible(find.text('Create & publish an Offer'), 200);
+    await tester.tap(find.text('Create & publish an Offer'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ofa & Punguzo'), findsOneWidget);
+    expect(find.text('Price Discount'), findsOneWidget);
+    expect(find.text('Free Offer'), findsOneWidget);
+    // 30% off TSh 5,000 -> TSh 3,500
+    expect(find.text('TSh 3,500'), findsOneWidget);
+    session.dispose();
   });
 }

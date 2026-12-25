@@ -10,6 +10,7 @@ import 'package:ayoma/main.dart';
 import 'package:ayoma/screens/splash_screen.dart';
 import 'package:ayoma/services/api.dart';
 import 'package:ayoma/state/app_state.dart';
+import 'package:ayoma/widgets/offer_widgets.dart';
 
 /// In-memory stand-in for `/api/v1/app`.
 class FakeServer {
@@ -20,6 +21,7 @@ class FakeServer {
   Map<String, dynamic> update = {'latestVersion': '1.0.0', 'minVersion': '1.0.0', 'force': false};
   bool allChannelsFree = false;
   bool wallpaperMode = false;
+  Map<String, dynamic>? offer;
   int refreshToken = 1;
   String paymentStatus = 'pending';
 
@@ -53,7 +55,20 @@ class FakeServer {
         return _json({
           'serverTime': DateTime.now().toUtc().toIso8601String(),
           'user': user,
-          'plans': plans,
+          'plans': plans.map((p) {
+            if (offer != null && offer!['type'] == 'discount' && offer!['enabled'] == true) {
+              final base = p['priceTzs'] as int;
+              final pct = (offer!['discountPercent'] as int?) ?? 0;
+              final discounted = (base * (100 - pct)) ~/ 100;
+              return {
+                ...p,
+                'priceTzs': discounted,
+                'originalPriceTzs': base,
+                'offerBadge': '-$pct%',
+              };
+            }
+            return p;
+          }).toList(),
           'channels': wallpaperMode
               ? <Object>[]
               : [
@@ -68,8 +83,18 @@ class FakeServer {
             'refreshToken': refreshToken,
             'allChannelsFree': allChannelsFree,
             'wallpaperMode': wallpaperMode,
+            'offer': offer,
           },
         });
+      case '/app/offer/claim':
+        final days = (offer?['freeDays'] as int?) ?? 3;
+        user = {
+          'planId': 'offer_free',
+          'expiresAt': DateTime.now().add(Duration(days: days)).toUtc().toIso8601String(),
+          'periodDays': days,
+          'blocked': false,
+        };
+        return _json({'ok': true, 'days': days, 'user': user}, 201);
       case '/app/payments':
         return _json({'payment': _payment});
       case '/app/payments/7':
@@ -316,6 +341,83 @@ void main() {
 
     await tester.pump(SplashGate.duration);
     await tester.pump(const Duration(milliseconds: 500));
+    state.dispose();
+  });
+
+  testWidgets('discount offer shows animated pointing finger, CTA, and countdown for free users', (tester) async {
+    final server = FakeServer()
+      ..offer = {
+        'id': 'ofa-discount-1',
+        'enabled': true,
+        'active': true,
+        'type': 'discount',
+        'title': 'Ofa ya Wikendi',
+        'subtitle': 'Punguzo la 30% kwa vifurushi vyote!',
+        'discountPercent': 30,
+        'discountTzs': 0,
+        'planId': '',
+        'freeDays': 3,
+        'endsAt': DateTime.now().add(const Duration(hours: 5)).toUtc().toIso8601String(),
+      };
+    final state = await loadOnline(server);
+    expect(state.activeOffer, isNotNull);
+    expect(state.catalog.recommendedPlan.hasOffer, isTrue);
+    expect(state.catalog.recommendedPlan.priceTzs, 4200);
+    expect(state.catalog.recommendedPlan.originalPriceTzs, 6000);
+
+    await pumpApp(tester, state);
+    expect(find.byType(HomeOfferBanner), findsOneWidget);
+    expect(find.byType(AnimatedPointingFinger), findsOneWidget);
+    expect(find.byType(OfferCountdownRow), findsOneWidget);
+    expect(find.text('Lipia kifurushi kwa bei ya ofa'), findsOneWidget);
+    expect(find.text('OFA -30%'), findsOneWidget);
+
+    // Tapping the CTA takes the user to Malipo with discounted prices shown.
+    await tester.tap(find.text('Lipia kifurushi kwa bei ya ofa'));
+    await tester.pump();
+    await tester.pump(SplashGate.duration);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(MalipoOfferStrip), findsOneWidget);
+    expect(find.text('TSh 4,200'), findsOneWidget);
+    expect(find.text('TSh 6,000'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    state.dispose();
+  });
+
+  testWidgets('free offer lets free users claim free days and hides once subscribed', (tester) async {
+    final server = FakeServer()
+      ..offer = {
+        'id': 'ofa-free-1',
+        'enabled': true,
+        'active': true,
+        'type': 'free',
+        'title': 'Ofa ya Bure Siku 3',
+        'subtitle': 'Dai siku 3 za bure sasa hivi!',
+        'discountPercent': 0,
+        'discountTzs': 0,
+        'planId': '',
+        'freeDays': 3,
+        'endsAt': DateTime.now().add(const Duration(hours: 6)).toUtc().toIso8601String(),
+        'claimed': false,
+      };
+    final state = await loadOnline(server);
+    await pumpApp(tester, state);
+
+    expect(find.byType(HomeOfferBanner), findsOneWidget);
+    expect(find.byType(AnimatedPointingFinger), findsOneWidget);
+    expect(find.text('Dai siku 3 bure sasa'), findsOneWidget);
+
+    await tester.tap(find.text('Dai siku 3 bure sasa'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(server.requests, contains('POST /app/offer/claim'));
+    expect(state.isSubscribed, isTrue);
+    expect(state.activeOffer, isNull);
+    expect(find.byType(HomeOfferBanner), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
     state.dispose();
   });
 }

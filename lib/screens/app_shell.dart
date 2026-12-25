@@ -71,7 +71,7 @@ class _AppShellState extends State<AppShell> {
 
   Widget _page(bool paymentsEnabled) {
     return switch (_tab) {
-      _ratibaTab => const RatibaScreen(),
+      _ratibaTab => RatibaScreen(onPlayChannel: _play),
       _radioTab => const RadioScreen(),
       _malipoTab when paymentsEnabled =>
         MalipoScreen(onSelectPlan: _openPlan),
@@ -83,6 +83,14 @@ class _AppShellState extends State<AppShell> {
         onPlay: _play,
         onSubscribe: _openPlan,
         onGoToMalipo: () => _selectTab(_malipoTab),
+        onOpenPlanById: (planId) {
+          final plan = AppScope.read(context).catalog.planById(planId);
+          if (plan != null) {
+            _openPlan(plan);
+          } else {
+            _selectTab(_malipoTab);
+          }
+        },
         onSeeAll: () => _selectTab(_searchTab),
       ),
     };

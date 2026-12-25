@@ -118,6 +118,17 @@ CREATE TABLE IF NOT EXISTS media (
 -- so every package end triggers each reminder once.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reminded_expiring_for TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reminded_expired_for  TIMESTAMPTZ;
+
+-- Tracks which users claimed each published free offer so every offer can be
+-- claimed at most once per user.
+CREATE TABLE IF NOT EXISTS offer_claims (
+  id         SERIAL PRIMARY KEY,
+  offer_id   TEXT        NOT NULL,
+  user_id    INT         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  days       INT         NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (offer_id, user_id)
+);
 `;
 
 const img = (id: string, w = 900, q = 80) =>
@@ -162,6 +173,18 @@ export const DEFAULT_SETTINGS: Record<string, unknown> = {
   support: { whatsapp: '255700000000' },
   channel_access: { allFree: false },
   app_mode: { wallpaperOnly: false },
+  offer: {
+    id: '',
+    enabled: false,
+    type: 'discount',
+    title: 'Lipia kifurushi kwa bei ya ofa',
+    subtitle: 'Punguzo maalum la muda mfupi — lipia sasa ufurahie chaneli zote!',
+    discountPercent: 30,
+    discountTzs: 0,
+    planId: '',
+    freeDays: 3,
+    endsAt: '',
+  },
 };
 
 async function seed(): Promise<void> {

@@ -114,18 +114,17 @@ class WebPagePlayer implements StreamPlayer {
   bool _disposed = false;
 
   /// Video on the page only shows when Android composites the WebView itself.
-  /// Touches go to the app's own controls; the page autoplays.
+  /// Touches pass directly to the page so interactive web controls (e.g. channel
+  /// switchers, volume, and play/pause inside the embed) remain clickable.
   @override
-  late final Widget view = IgnorePointer(
-    child: _web.platform is AndroidWebViewController
-        ? WebViewWidget.fromPlatformCreationParams(
-            params: AndroidWebViewWidgetCreationParams(
-              controller: _web.platform,
-              displayWithHybridComposition: true,
-            ),
-          )
-        : WebViewWidget(controller: _web),
-  );
+  late final Widget view = _web.platform is AndroidWebViewController
+      ? WebViewWidget.fromPlatformCreationParams(
+          params: AndroidWebViewWidgetCreationParams(
+            controller: _web.platform,
+            displayWithHybridComposition: true,
+          ),
+        )
+      : WebViewWidget(controller: _web);
 
   @override
   Stream<PlayerEvent> get events => _events.stream;

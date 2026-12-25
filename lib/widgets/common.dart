@@ -554,17 +554,21 @@ class OnAirLabel extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({required this.child});
+  const _Pill({required this.child, this.compact = false});
 
   final Widget child;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 5 : 7,
+        vertical: compact ? 3.5 : 5,
+      ),
       decoration: BoxDecoration(
         color: Colors.black,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(compact ? 6 : 7),
       ),
       child: child,
     );
@@ -572,10 +576,16 @@ class _Pill extends StatelessWidget {
 }
 
 class ChannelCard extends StatefulWidget {
-  const ChannelCard({super.key, required this.channel, required this.onPlay});
+  const ChannelCard({
+    super.key,
+    required this.channel,
+    required this.onPlay,
+    this.compact = false,
+  });
 
   final Channel channel;
   final VoidCallback onPlay;
+  final bool compact;
 
   @override
   State<ChannelCard> createState() => _ChannelCardState();
@@ -587,7 +597,13 @@ class _ChannelCardState extends State<ChannelCard> {
   @override
   Widget build(BuildContext context) {
     final channel = widget.channel;
-    final pillStyle = uStyle(8, weight: FontWeight.w800, letterSpacing: 0.48);
+    final compact = widget.compact;
+    final radius = compact ? 12.0 : 14.0;
+    final pillStyle = uStyle(
+      compact ? 6.5 : 8,
+      weight: FontWeight.w800,
+      letterSpacing: compact ? 0.3 : 0.48,
+    );
     return Pressable(
       onTap: widget.onPlay,
       semanticLabel: 'Tazama ${channel.name}',
@@ -599,18 +615,18 @@ class _ChannelCardState extends State<ChannelCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AspectRatio(
-            aspectRatio: 0.76,
+            aspectRatio: compact ? 0.78 : 0.76,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(radius),
                 border: Border.all(
                   color: _pressed ? AppColors.green : AppColors.cardBorder,
-                  width: 1.4,
+                  width: compact ? 1.2 : 1.4,
                 ),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(radius),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -621,9 +637,9 @@ class _ChannelCardState extends State<ChannelCard> {
                       child: NetImage(channel.image),
                     ),
                     Positioned(
-                      top: 9,
-                      left: 9,
-                      right: 9,
+                      top: compact ? 6 : 9,
+                      left: compact ? 6 : 9,
+                      right: compact ? 6 : 9,
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -631,32 +647,37 @@ class _ChannelCardState extends State<ChannelCard> {
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: _Pill(
+                                compact: compact,
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const LiveDot(size: 5, ring: false),
-                                    const SizedBox(width: 4),
-                                    Text('MUBASHARA', style: pillStyle),
+                                    LiveDot(size: compact ? 4 : 5, ring: false),
+                                    SizedBox(width: compact ? 3 : 4),
+                                    Text(
+                                      compact ? 'LIVE' : 'MUBASHARA',
+                                      style: pillStyle,
+                                    ),
                                   ],
                                 ),
                               ),
                             ),
                           ),
                           if (AppScope.of(context).paymentsEnabled && channel.premium) ...[
-                            const SizedBox(width: 6),
+                            SizedBox(width: compact ? 4 : 6),
                             Flexible(
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: _Pill(
+                                  compact: compact,
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(
+                                      Icon(
                                         LucideIcons.crown,
-                                        size: 12,
+                                        size: compact ? 9.5 : 12,
                                         color: AppColors.green,
                                       ),
-                                      const SizedBox(width: 4),
+                                      SizedBox(width: compact ? 2.5 : 4),
                                       Text(
                                         'MALIPO',
                                         style: pillStyle.copyWith(
@@ -677,15 +698,15 @@ class _ChannelCardState extends State<ChannelCard> {
                         opacity: _pressed ? 1 : 0,
                         duration: const Duration(milliseconds: 200),
                         child: Container(
-                          width: 38,
-                          height: 38,
+                          width: compact ? 32 : 38,
+                          height: compact ? 32 : 38,
                           decoration: const BoxDecoration(
                             shape: BoxShape.circle,
                             color: Colors.black,
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.play_arrow_rounded,
-                            size: 22,
+                            size: compact ? 18 : 22,
                             color: AppColors.text,
                           ),
                         ),
@@ -697,7 +718,7 @@ class _ChannelCardState extends State<ChannelCard> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(2, 9, 2, 4),
+            padding: EdgeInsets.fromLTRB(2, compact ? 7 : 9, 2, compact ? 2 : 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -705,12 +726,14 @@ class _ChannelCardState extends State<ChannelCard> {
                   channel.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: uStyle(12, weight: FontWeight.w700),
+                  style: uStyle(compact ? 10.5 : 12, weight: FontWeight.w700),
                 ),
-                const SizedBox(height: 3),
+                SizedBox(height: compact ? 2 : 3),
                 Text(
                   channel.category,
-                  style: uStyle(9, color: AppColors.muted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: uStyle(compact ? 8 : 9, color: AppColors.muted),
                 ),
               ],
             ),
@@ -729,30 +752,29 @@ class ChannelGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final columns = AppScope.of(context).channelColumns;
+    final compact = columns == 3;
+    final gap = compact ? 9.0 : 12.0;
     final rows = <Widget>[];
-    for (var i = 0; i < channels.length; i += 2) {
-      if (i > 0) rows.add(const SizedBox(height: 12));
+    for (var i = 0; i < channels.length; i += columns) {
+      if (i > 0) rows.add(SizedBox(height: gap));
       rows.add(
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: ChannelCard(
-                key: ValueKey(channels[i].name),
-                channel: channels[i],
-                onPlay: () => onPlay(channels[i]),
+            for (var col = 0; col < columns; col++) ...[
+              if (col > 0) SizedBox(width: gap),
+              Expanded(
+                child: i + col < channels.length
+                    ? ChannelCard(
+                        key: ValueKey(channels[i + col].name),
+                        channel: channels[i + col],
+                        compact: compact,
+                        onPlay: () => onPlay(channels[i + col]),
+                      )
+                    : const SizedBox.shrink(),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: i + 1 < channels.length
-                  ? ChannelCard(
-                      key: ValueKey(channels[i + 1].name),
-                      channel: channels[i + 1],
-                      onPlay: () => onPlay(channels[i + 1]),
-                    )
-                  : const SizedBox.shrink(),
-            ),
+            ],
           ],
         ),
       );

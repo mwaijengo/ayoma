@@ -285,6 +285,406 @@ class _PlayerScreenState extends State<PlayerScreen>
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final edge = isLandscape ? 12.0 : 18.0;
+    final isWebPage = _player is WebPagePlayer;
+
+    final stack = Stack(
+      fit: StackFit.expand,
+      children: [
+        if (_player != null && _aspectRatio != null)
+          isLandscape && _fill
+              // Stretches to every edge so nothing is cropped.
+              ? SizedBox.expand(child: _player!.view)
+              : Center(
+                  child: AspectRatio(
+                    aspectRatio: _aspectRatio!,
+                    child: _player!.view,
+                  ),
+                )
+        else
+          const ColoredBox(color: Colors.black),
+        if (!isWebPage) ...[
+          AnimatedOpacity(
+            opacity: _playing ? 0 : 0.28,
+            duration: const Duration(milliseconds: 250),
+            child: const IgnorePointer(
+              child: ColoredBox(color: Colors.black),
+            ),
+          ),
+          AnimatedOpacity(
+            opacity: _controlsVisible ? 1 : 0,
+            duration: const Duration(milliseconds: 250),
+            child: IgnorePointer(
+              child: Column(
+                children: [
+                  Container(
+                    height: (isLandscape ? 72 : 96) + padding.top,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.65),
+                          Colors.black.withValues(alpha: 0.25),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Container(
+                    height: (isLandscape ? 88 : 114) + padding.bottom,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.72),
+                          Colors.black.withValues(alpha: 0.28),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (isWebPage)
+          // For interactive web players, only float compact corner controls
+          // so every button inside the WebView (including channel switcher)
+          // remains unobstructed and directly clickable.
+          Positioned(
+            top: edge + padding.top,
+            left: edge + padding.left,
+            right: edge + padding.right,
+            child: Row(
+              children: [
+                CircleIconButton(
+                  icon: LucideIcons.chevronLeft,
+                  iconSize: 22,
+                  label: 'Funga',
+                  onTap: _close,
+                ),
+                const Spacer(),
+                if (isLandscape) ...[
+                  CircleIconButton(
+                    icon: _fill ? LucideIcons.shrink : LucideIcons.expand,
+                    iconSize: 18,
+                    label: _fill ? 'Picha nzima' : 'Jaza skrini',
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _fill = !_fill);
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                CircleIconButton(
+                  icon: _landscape
+                      ? LucideIcons.minimize2
+                      : LucideIcons.maximize2,
+                  iconSize: 18,
+                  label: _landscape ? 'Skrini wima' : 'Skrini ya mlalo',
+                  onTap: _toggleLandscape,
+                ),
+              ],
+            ),
+          )
+        else
+          AnimatedOpacity(
+            opacity: _controlsVisible ? 1 : 0,
+            duration: const Duration(milliseconds: 250),
+            child: IgnorePointer(
+              ignoring: !_controlsVisible,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        edge + padding.left,
+                        edge + padding.top,
+                        edge + padding.right,
+                        edge,
+                      ),
+                      child: Row(
+                        children: [
+                          CircleIconButton(
+                            icon: LucideIcons.chevronLeft,
+                            iconSize: 24,
+                            label: 'Funga',
+                            onTap: _close,
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  channel.name,
+                                  style: uStyle(
+                                    14,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    const LiveDot(size: 5, ring: false),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      'MUBASHARA',
+                                      style: uStyle(
+                                        9,
+                                        color: const Color(0xFFD1D5D3),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.42),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.6),
+                              ),
+                            ),
+                            child: Text(
+                              _videoHeight != null && _videoHeight! > 0
+                                  ? '${_videoHeight}p'
+                                  : AppScope.of(context).effectiveQuality.badge,
+                              style: uStyle(8, weight: FontWeight.w800),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (!_busy && _error == null)
+                    Center(
+                      child: Pressable(
+                        onTap: _togglePlay,
+                        scale: 0.92,
+                        semanticLabel: _playing ? 'Simamisha' : 'Cheza',
+                        child: Container(
+                          width: 62,
+                          height: 62,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.black.withValues(alpha: 0.48),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: _playing
+                              ? Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    _bar(),
+                                    const SizedBox(width: 7),
+                                    _bar(),
+                                  ],
+                                )
+                              : const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 36,
+                                  color: Colors.white,
+                                ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        edge + padding.left,
+                        edge,
+                        edge + padding.right,
+                        (isLandscape ? 14 : 22) + padding.bottom,
+                      ),
+                      child: Column(
+                        children: [
+                          Container(
+                            height: 3,
+                            decoration: BoxDecoration(
+                              color: AppColors.red,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _muted = !_muted);
+                                  _player?.setMuted(_muted);
+                                  _scheduleHide();
+                                },
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _muted
+                                          ? LucideIcons.volumeX
+                                          : LucideIcons.volume2,
+                                      size: 21,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      'MUBASHARA',
+                                      style: uStyle(
+                                        9,
+                                        weight: FontWeight.w700,
+                                        color: const Color(0xFFFF5A52),
+                                        letterSpacing: 0.45,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Spacer(),
+                              if (isLandscape) ...[
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _fill = !_fill);
+                                    _scheduleHide();
+                                  },
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        _fill
+                                            ? LucideIcons.shrink
+                                            : LucideIcons.expand,
+                                        size: 21,
+                                        color: Colors.white,
+                                      ),
+                                      const SizedBox(width: 7),
+                                      Text(
+                                        _fill ? 'Picha nzima' : 'Jaza skrini',
+                                        style: uStyle(9),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 22),
+                              ],
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _toggleLandscape,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _landscape
+                                          ? LucideIcons.minimize2
+                                          : LucideIcons.maximize2,
+                                      size: 21,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      _landscape
+                                          ? 'Skrini wima'
+                                          : 'Skrini ya mlalo',
+                                      style: uStyle(9),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_busy)
+          const IgnorePointer(
+            child: Center(
+              child: SizedBox(
+                width: 46,
+                height: 46,
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  color: AppColors.green,
+                ),
+              ),
+            ),
+          ),
+        if (_error != null)
+          Positioned.fill(
+            child: ColoredBox(
+              color: Colors.black,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _needsPayment
+                              ? LucideIcons.crown
+                              : LucideIcons.triangleAlert,
+                          size: 34,
+                          color: _needsPayment
+                              ? AppColors.green
+                              : const Color(0xFFFF5A52),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: uStyle(12, height: 1.6),
+                        ),
+                        const SizedBox(height: 16),
+                        AppButton(
+                          label: _needsPayment ? 'Lipia sasa' : 'Jaribu tena',
+                          icon: _needsPayment
+                              ? LucideIcons.crown
+                              : LucideIcons.refreshCw,
+                          onTap: _onErrorAction,
+                        ),
+                        if (_errorLink != null) ...[
+                          const SizedBox(height: 8),
+                          AppButton(
+                            label: 'Fungua YouTube',
+                            icon: LucideIcons.externalLink,
+                            ghost: true,
+                            onTap: _openErrorLink,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
 
     return PopScope(
       canPop: false,
@@ -299,340 +699,13 @@ class _PlayerScreenState extends State<PlayerScreen>
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _toggleControls,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (_player != null && _aspectRatio != null)
-                isLandscape && _fill
-                    // Stretches to every edge so nothing is cropped.
-                    ? SizedBox.expand(child: _player!.view)
-                    : Center(
-                        child: AspectRatio(
-                          aspectRatio: _aspectRatio!,
-                          child: _player!.view,
-                        ),
-                      )
-              else
-                const ColoredBox(color: Colors.black),
-              AnimatedOpacity(
-                opacity: _playing ? 0 : 0.35,
-                duration: const Duration(milliseconds: 250),
-                child: const ColoredBox(color: Colors.black),
+        body: isWebPage
+            ? stack
+            : GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _toggleControls,
+                child: stack,
               ),
-              AnimatedOpacity(
-                opacity: _controlsVisible || _player == null ? 1 : 0,
-                duration: const Duration(milliseconds: 250),
-                child: const Column(
-                  children: [
-                    ColoredBox(
-                      color: Colors.black,
-                      child: SizedBox(height: 96, width: double.infinity),
-                    ),
-                    Spacer(),
-                    ColoredBox(
-                      color: Colors.black,
-                      child: SizedBox(height: 140, width: double.infinity),
-                    ),
-                  ],
-                ),
-              ),
-              AnimatedOpacity(
-                opacity: _controlsVisible ? 1 : 0,
-                duration: const Duration(milliseconds: 250),
-                child: IgnorePointer(
-                  ignoring: !_controlsVisible,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            edge + padding.left,
-                            edge + padding.top,
-                            edge + padding.right,
-                            edge,
-                          ),
-                          child: Row(
-                            children: [
-                              CircleIconButton(
-                                icon: LucideIcons.chevronLeft,
-                                iconSize: 24,
-                                label: 'Funga',
-                                onTap: _close,
-                              ),
-                              const SizedBox(width: 11),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      channel.name,
-                                      style: uStyle(
-                                        14,
-                                        weight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Row(
-                                      children: [
-                                        const LiveDot(size: 5, ring: false),
-                                        const SizedBox(width: 5),
-                                        Text(
-                                          'MUBASHARA',
-                                          style: uStyle(
-                                            9,
-                                            color: const Color(0xFFD1D5D3),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                child: Text(
-                                  _videoHeight != null && _videoHeight! > 0
-                                      ? '${_videoHeight}p'
-                                      : AppScope.of(context).effectiveQuality.badge,
-                                  style: uStyle(8, weight: FontWeight.w800),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (!_busy && _error == null)
-                        Center(
-                          child: Pressable(
-                            onTap: _togglePlay,
-                            scale: 0.92,
-                            semanticLabel: _playing ? 'Simamisha' : 'Cheza',
-                            child: Container(
-                              width: 66,
-                              height: 66,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.black,
-                                border: Border.all(color: Colors.white),
-                              ),
-                                  child: _playing
-                                      ? Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            _bar(),
-                                            const SizedBox(width: 7),
-                                            _bar(),
-                                          ],
-                                        )
-                                      : const Icon(
-                                          Icons.play_arrow_rounded,
-                                          size: 36,
-                                          color: Colors.white,
-                                        ),
-                            ),
-                          ),
-                        ),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            edge + padding.left,
-                            edge,
-                            edge + padding.right,
-                            (isLandscape ? 14 : 22) + padding.bottom,
-                          ),
-                          child: Column(
-                            children: [
-                              Container(
-                                height: 3,
-                                decoration: BoxDecoration(
-                                  color: AppColors.red,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              Row(
-                                children: [
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      setState(() => _muted = !_muted);
-                                      _player?.setMuted(_muted);
-                                      _scheduleHide();
-                                    },
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          _muted
-                                              ? LucideIcons.volumeX
-                                              : LucideIcons.volume2,
-                                          size: 21,
-                                          color: Colors.white,
-                                        ),
-                                        const SizedBox(width: 7),
-                                        Text(
-                                          'MUBASHARA',
-                                          style: uStyle(
-                                            9,
-                                            weight: FontWeight.w700,
-                                            color: const Color(0xFFFF5A52),
-                                            letterSpacing: 0.45,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  if (isLandscape) ...[
-                                    GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () {
-                                        HapticFeedback.selectionClick();
-                                        setState(() => _fill = !_fill);
-                                        _scheduleHide();
-                                      },
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            _fill
-                                                ? LucideIcons.shrink
-                                                : LucideIcons.expand,
-                                            size: 21,
-                                            color: Colors.white,
-                                          ),
-                                          const SizedBox(width: 7),
-                                          Text(
-                                            _fill
-                                                ? 'Picha nzima'
-                                                : 'Jaza skrini',
-                                            style: uStyle(9),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 22),
-                                  ],
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: _toggleLandscape,
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          _landscape
-                                              ? LucideIcons.minimize2
-                                              : LucideIcons.maximize2,
-                                          size: 21,
-                                          color: Colors.white,
-                                        ),
-                                        const SizedBox(width: 7),
-                                        Text(
-                                          _landscape
-                                              ? 'Skrini wima'
-                                              : 'Skrini ya mlalo',
-                                          style: uStyle(9),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_busy)
-                const IgnorePointer(
-                  child: Center(
-                    child: SizedBox(
-                      width: 46,
-                      height: 46,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        color: AppColors.green,
-                      ),
-                    ),
-                  ),
-                ),
-              if (_error != null)
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: Colors.black,
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 32),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 340),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _needsPayment
-                                    ? LucideIcons.crown
-                                    : LucideIcons.triangleAlert,
-                                size: 34,
-                                color: _needsPayment
-                                    ? AppColors.green
-                                    : const Color(0xFFFF5A52),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                _error!,
-                                textAlign: TextAlign.center,
-                                style: uStyle(12, height: 1.6),
-                              ),
-                              const SizedBox(height: 16),
-                              AppButton(
-                                label: _needsPayment
-                                    ? 'Lipia sasa'
-                                    : 'Jaribu tena',
-                                icon: _needsPayment
-                                    ? LucideIcons.crown
-                                    : LucideIcons.refreshCw,
-                                onTap: _onErrorAction,
-                              ),
-                              if (_errorLink != null) ...[
-                                const SizedBox(height: 8),
-                                AppButton(
-                                  label: 'Fungua YouTube',
-                                  icon: LucideIcons.externalLink,
-                                  ghost: true,
-                                  onTap: _openErrorLink,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
       ),
     );
   }

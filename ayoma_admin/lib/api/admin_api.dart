@@ -183,6 +183,12 @@ class AdminApi {
   }
 
   // Settings and controls
+  Future<PromoOffer> offer() async =>
+      PromoOffer.fromJson((await client.get('/admin/offer'))['offer'] as Json);
+
+  Future<PromoOffer> saveOffer(Json body) async =>
+      PromoOffer.fromJson((await client.put('/admin/offer', body))['offer'] as Json);
+
   Future<AppSettings> settings() async =>
       AppSettings.fromJson((await client.get('/admin/settings'))['settings'] as Json);
 

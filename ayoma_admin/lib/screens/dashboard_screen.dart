@@ -6,6 +6,7 @@ import '../state/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'notifications_screen.dart';
+import 'offer_screen.dart';
 import 'payments_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -50,6 +51,16 @@ class DashboardScreen extends StatelessWidget {
                 allChannelsFree: d.allChannelsFree,
                 wallpaperMode: d.wallpaperMode,
                 onChanged: reload,
+              ),
+              const SectionLabel('Ofa & Punguzo'),
+              _OfferDashboardCard(
+                offer: d.offer,
+                onManage: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const OfferScreen()),
+                  );
+                  await reload();
+                },
               ),
               const SectionLabel('Quick actions'),
               _QuickActions(onOpenTab: onOpenTab, onChanged: reload),
@@ -340,6 +351,80 @@ class _AppSwitchesCardState extends State<_AppSwitchesCard> {
             onChanged: _busy ? null : _toggleWallpaper,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _OfferDashboardCard extends StatelessWidget {
+  const _OfferDashboardCard({required this.offer, required this.onManage});
+
+  final PromoOffer? offer;
+  final VoidCallback onManage;
+
+  @override
+  Widget build(BuildContext context) {
+    final live = offer?.isLive == true;
+    final o = offer;
+    final subtitle = live && o != null
+        ? o.isFree
+            ? 'Free ${o.freeDays} days • ${timeLeft(o.endsAt)} • ${o.claimsCount} claimed'
+            : '${o.discountPercent > 0 ? '-${o.discountPercent}%' : '-${formatTzs(o.discountTzs)}'} OFF • ${timeLeft(o.endsAt)}'
+        : 'Publish a timed Free or Price Discount offer with countdown for free users';
+
+    return Panel(
+      borderColor: live ? AppColors.amber : null,
+      child: InkWell(
+        onTap: onManage,
+        borderRadius: BorderRadius.circular(12),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: live ? AppColors.amber.withValues(alpha: 0.16) : AppColors.surface2,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                live ? LucideIcons.flame : LucideIcons.tag,
+                size: 20,
+                color: live ? AppColors.amber : AppColors.muted,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          live ? (o?.title.isNotEmpty == true ? o!.title : 'Offer is LIVE') : 'Create & publish an Offer',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: uStyle(14, weight: FontWeight.w800),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Pill(live ? 'LIVE' : 'OFF', color: live ? AppColors.amber : AppColors.muted),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: uStyle(12, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.muted),
+          ],
+        ),
       ),
     );
   }

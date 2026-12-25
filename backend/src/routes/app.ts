@@ -3,7 +3,7 @@ import { randomBytes } from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 
-import { query, queryOne } from '../db/pool';
+import { query, queryOne, transaction } from '../db/pool';
 import { HttpError, intParam, route } from '../lib/http';
 import { requireDevice, safeEqualHex, sha256, type DeviceRequest } from '../middleware/auth';
 import { getActivePlan, refreshPayment, startMobilePayment } from '../services/payments';
@@ -20,8 +20,8 @@ import {
   type SlideRow,
   type UserRow,
 } from '../services/serializers';
-import { getAppConfig } from '../services/settings';
-import { isSubscribed } from '../services/subscriptions';
+import { getAppConfig, getSetting, isOfferActive } from '../services/settings';
+import { activateSubscription, isSubscribed } from '../services/subscriptions';
 
 export const appRouter = Router();
 
@@ -98,20 +98,30 @@ appRouter.get(
       return;
     }
 
-    const [plans, channels, slides] = await Promise.all([
+    const [plans, channels, slides, claimRow] = await Promise.all([
       query<PlanRow>('SELECT * FROM plans WHERE active ORDER BY sort_order, price_tzs'),
       query<ChannelRow>('SELECT * FROM channels WHERE active ORDER BY sort_order, id'),
       query<SlideRow>('SELECT * FROM slides WHERE active ORDER BY sort_order, id'),
+      config.offer?.id && config.offer.type === 'free'
+        ? queryOne<{ id: number }>(
+            'SELECT id FROM offer_claims WHERE offer_id = $1 AND user_id = $2',
+            [config.offer.id, user.id],
+          )
+        : Promise.resolve(null),
     ]);
+
+    const offerForUser = config.offer
+      ? { ...config.offer, claimed: Boolean(claimRow) }
+      : null;
 
     res.json({
       ok: true,
       serverTime: new Date(),
       user: appUser(user),
-      plans: plans.map(publicPlan),
+      plans: plans.map((p) => publicPlan(p, config.offer)),
       channels: channels.map(publicChannel),
       slides: slides.map(publicSlide),
-      config,
+      config: { ...config, offer: offerForUser },
     });
   }),
 );
@@ -184,5 +194,52 @@ appRouter.get(
     const fresh = await refreshPayment(payment);
     const latest = await queryOne<UserRow>('SELECT * FROM users WHERE id = $1', [user.id]);
     res.json({ ok: true, payment: appPayment(fresh), user: appUser(latest!) });
+  }),
+);
+
+/** Lets a free user claim a live admin-published free-days offer once. */
+appRouter.post(
+  '/offer/claim',
+  route(async (req, res) => {
+    const { user } = req as DeviceRequest;
+    if (user.blocked) throw new HttpError(403, 'Akaunti hii imezuiwa.', 'BLOCKED');
+    const [appMode, channelAccess, offer] = await Promise.all([
+      getSetting('app_mode'),
+      getSetting('channel_access'),
+      getSetting('offer'),
+    ]);
+    if (appMode.wallpaperOnly || channelAccess.allFree || !isOfferActive(offer) || offer.type !== 'free') {
+      throw new HttpError(404, 'Ofa hii ya bure haipo au muda wake umeisha.', 'OFFER_UNAVAILABLE');
+    }
+    if (isSubscribed(user)) {
+      throw new HttpError(409, 'Tayari una kifurushi kinachotumika.', 'ALREADY_SUBSCRIBED');
+    }
+
+    const offerId = offer.id || `free-${offer.endsAt}`;
+    const days = Math.max(1, Math.min(365, Math.round(offer.freeDays)));
+    const label = offer.title.trim() || `Ofa ya Bure (Siku ${days})`;
+
+    await transaction(async (client) => {
+      const claimed = await client.query<{ id: number }>(
+        `INSERT INTO offer_claims (offer_id, user_id, days)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (offer_id, user_id) DO NOTHING
+         RETURNING id`,
+        [offerId, user.id, days],
+      );
+      if (claimed.rowCount === 0) {
+        throw new HttpError(409, 'Tayari umetumia ofa hii.', 'OFFER_ALREADY_CLAIMED');
+      }
+      await activateSubscription(client, user.id, 'offer_free', days);
+      await client.query(
+        `INSERT INTO payments
+           (user_id, plan_id, plan_name, days, amount_tzs, phone, payer_name, provider, status, note, message, paid_at)
+         VALUES ($1, 'offer_free', $2, $3, 0, $4, $5, 'offer_free', 'paid', $6, '', now())`,
+        [user.id, label, days, user.phone ?? '', user.name ?? '', `Ofa ya bure (${offerId})`],
+      );
+    });
+
+    const latest = await queryOne<UserRow>('SELECT * FROM users WHERE id = $1', [user.id]);
+    res.status(201).json({ ok: true, days, user: appUser(latest!) });
   }),
 );

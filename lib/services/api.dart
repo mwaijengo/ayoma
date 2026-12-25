@@ -111,6 +111,9 @@ class AyomaApi {
   /// Returns `{payment, user}`; the server re-checks the provider each call.
   Future<Json> paymentStatus(int paymentId) => _authed('GET', '/app/payments/$paymentId');
 
+  /// Claims a live admin-published free-days offer for this free device.
+  Future<Json> claimOffer() => _authed('POST', '/app/offer/claim');
+
   Future<Json> _send(String method, String path, {Object? body, bool auth = true}) async {
     final request = http.Request(method, Uri.parse('$baseUrl/api/v1$path'))
       ..headers.addAll({
